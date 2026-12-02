@@ -22,6 +22,23 @@ abstract class AbstractEverblockRepository
         return '`' . str_replace('`', '', $this->databasePrefix . $table) . '`';
     }
 
+    /**
+     * DBAL insert()/update() ne quote pas les colonnes : `groups` est réservé depuis MySQL 8.0.2.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array<string, mixed>
+     */
+    protected function quotedColumns(array $data): array
+    {
+        $quoted = [];
+        foreach ($data as $column => $value) {
+            $quoted[$this->connection->quoteIdentifier((string) $column)] = $value;
+        }
+
+        return $quoted;
+    }
+
     protected function normalizeNullableDate($value): ?string
     {
         $value = trim((string) $value);

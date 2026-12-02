@@ -21,7 +21,11 @@
         <div class="modal-content text-center">
             <div class="modal-body text-center">
                 <div class="alert alert-warning">
-                    <p>{l s='An error has occurred, please try later' d='Modules.Everblock.Front'}</p>
+                    {if isset($everblock_errors) && $everblock_errors}
+                        {foreach $everblock_errors as $everblock_error}<p>{$everblock_error|escape:'htmlall':'UTF-8'}</p>{/foreach}
+                    {else}
+                        <p>{l s='An error has occurred, please try later' d='Modules.Everblock.Front'}</p>
+                    {/if}
                 </div>
             </div>
         </div>

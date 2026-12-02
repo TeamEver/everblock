@@ -2499,13 +2499,16 @@ class EverblockTools
             $txt
         );
 
-        // Remplace [evercontactform_close] par input token + fermeture du form
+        // Remplace chaque [evercontactform_close] par les champs des modules anti-spam (hook
+        // displayEverblockContactForm, ex. QCD Security : honeypot, jeton signé, Turnstile),
+        // l'input token et la fermeture du form. Le hook est appelé pour chaque formulaire.
         $token = Tools::getToken();
-        $txt = str_replace(
-            '[evercontactform_close]',
-            '<input type="hidden" name="token" value="' . $token . '"></form></div>',
-            $txt
-        );
+        $parts = explode('[evercontactform_close]', $txt);
+        $txt = array_shift($parts);
+        foreach ($parts as $part) {
+            $protection = (string) Hook::exec('displayEverblockContactForm', ['id_module' => (int) $module->id]);
+            $txt .= $protection . '<input type="hidden" name="token" value="' . $token . '"></form></div>' . $part;
+        }
 
         // Recherche et remplace tous les shortcodes [evercontact ...]
         $pattern = '/\[evercontact\s[^\]]+\]/';

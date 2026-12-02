@@ -60,8 +60,9 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
         // Hook avant traitement.
         Hook::exec('actionContactFormSubmitBefore', ['formData' => &$formData]);
 
-        // Si erreurs existantes.
+        // Si erreurs existantes (dont un refus anti-spam ajouté dans le hook) : la modale les affiche.
         if (empty($formData) || sizeof($this->context->controller->errors)) {
+            $this->context->smarty->assign('everblock_errors', array_values(array_unique($this->context->controller->errors)));
             $response = $this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/error.tpl');
             return $this->terminateWithResponse($response);
         }
@@ -190,6 +191,7 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
         }
 
         if ($uploadError) {
+            $this->context->smarty->assign('everblock_errors', array_values(array_unique($this->context->controller->errors)));
             $response = $this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/error.tpl');
             return $this->terminateWithResponse($response);
         }

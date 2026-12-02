@@ -378,6 +378,16 @@ $(document).ready(function(){
             data: formData,
             contentType: false,
             processData: false,
+            complete: function () {
+                // Un jeton Turnstile ne sert qu'une fois : nouveau défi pour l'envoi suivant.
+                if (window.turnstile && typeof window.turnstile.reset === 'function') {
+                    $form.find('.cf-turnstile').each(function () {
+                        try {
+                            window.turnstile.reset(this);
+                        } catch (e) {}
+                    });
+                }
+            },
             success: function(modal) {
                 $('#everblockModal').remove();
                 $('body').append(modal);

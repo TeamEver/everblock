@@ -83,13 +83,13 @@ final class BlockRepository extends AbstractEverblockRepository
         $this->connection->beginTransaction();
         try {
             if ($block->id) {
-                $this->connection->update($this->databasePrefix . 'everblock', $data, [
+                $this->connection->update($this->databasePrefix . 'everblock', $this->quotedColumns($data), [
                     'id_everblock' => $block->id,
                     'id_shop' => $block->id_shop,
                 ]);
                 $id = (int) $block->id;
             } else {
-                $this->connection->insert($this->databasePrefix . 'everblock', $data);
+                $this->connection->insert($this->databasePrefix . 'everblock', $this->quotedColumns($data));
                 $id = (int) $this->connection->lastInsertId();
             }
 
