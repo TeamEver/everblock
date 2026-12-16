@@ -34,6 +34,44 @@ use PrestaShop\Module\PsMcpServer\Server\Exceptions\PsMcpToolCallException;
  */
 trait EverblockMcpSupport
 {
+    /**
+     * Defence in depth for the back office permission declared in the tool meta (qcd_permission).
+     *
+     * That permission is enforced by the QCD MCP layer; a plain ps_mcp_server does not read it.
+     * When the MCP request runs with an employee in context, the module checks the same right
+     * itself, so a server without that layer cannot hand an under-privileged employee more than
+     * the back office would. Without any employee in context the decision stays with the MCP
+     * server, as before.
+     */
+    private function assertToolPermission(string $method): void
+    {
+        $employee = \Context::getContext()->employee ?? null;
+        if (!$employee instanceof \Employee || (int) $employee->id <= 0) {
+            return;
+        }
+        if (!(bool) $employee->active) {
+            throw new PsMcpToolCallException('Employé désactivé.');
+        }
+        $permission = '';
+        foreach ((new \ReflectionMethod($this, $method))->getAttributes() as $attribute) {
+            $meta = $attribute->getArguments()['meta'] ?? [];
+            if (is_array($meta) && isset($meta['qcd_permission'])) {
+                $permission = (string) $meta['qcd_permission'];
+                break;
+            }
+        }
+        if (!preg_match('/^([A-Za-z0-9]+):(read|create|update|delete)$/', $permission, $match)) {
+            throw new PsMcpToolCallException('Droit back-office non déclaré pour cet outil.');
+        }
+        if (defined('_PS_ADMIN_PROFILE_') && (int) $employee->id_profile === (int) _PS_ADMIN_PROFILE_) {
+            return;
+        }
+        $role = 'ROLE_MOD_TAB_' . strtoupper($match[1]) . '_' . strtoupper($match[2]);
+        if (!\Access::isGranted($role, (int) $employee->id_profile)) {
+            throw new PsMcpToolCallException(sprintf('Droit back-office insuffisant (%s).', $permission));
+        }
+    }
+
     private function module(): \Everblock
     {
         $module = \Module::getInstanceByName('everblock');

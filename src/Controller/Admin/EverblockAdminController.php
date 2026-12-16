@@ -37,6 +37,14 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 final class EverblockAdminController extends FrameworkBundleAdminController
 {
+    /** Permission required by each bulk action, aligned with the single item routes. */
+    private const BULK_PERMISSIONS = [
+        'enable' => 'update',
+        'disable' => 'update',
+        'delete' => 'delete',
+        'duplicate' => 'create',
+    ];
+
     private const SECTION_CONFIG = [
         'blocks' => [
             'title' => 'HTML Blocks',
@@ -446,11 +454,27 @@ final class EverblockAdminController extends FrameworkBundleAdminController
     }
 
     /**
-     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('update', request.get('_legacy_controller'))")
+     * The annotation only guarantees "read": the permission really needed depends on the bulk
+     * action (delete removes, duplicate creates, enable/disable updates), exactly like the
+     * single item routes. It is checked below with the same voter, see BULK_PERMISSIONS.
+     *
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('read', request.get('_legacy_controller'))")
      */
-    #[AdminSecurity("is_granted('update', request.get('_legacy_controller'))")]
+    #[AdminSecurity("is_granted('read', request.get('_legacy_controller'))")]
     public function bulkBlockAction(Request $request, string $bulkAction): RedirectResponse
     {
+        $permission = self::BULK_PERMISSIONS[$bulkAction] ?? null;
+        // Read from the route attributes only: a query string must not substitute the ACL subject.
+        $legacyController = (string) $request->attributes->get('_legacy_controller');
+        if ($permission === null || $legacyController === '' || !$this->isGranted($permission, $legacyController)) {
+            $this->addFlash('error', $this->transAdmin(
+                'You do not have the required permission to perform this action (%permissions% needed).',
+                ['%permissions%' => $permission ?? 'update']
+            ));
+
+            return $this->redirectToRoute('admin_everblock_blocks');
+        }
+
         $ids = $this->extractBulkIds($request);
         if (empty($ids)) {
             $this->addFlash('error', $this->transAdmin('Please select at least one block.'));
@@ -897,13 +921,6 @@ final class EverblockAdminController extends FrameworkBundleAdminController
     }
 
     /**
-     * Permissions required by the submitted configuration operations that the current employee
-     * does not hold. Relies on the native PrestaShop voter (PageVoter) through is_granted, with
-     * the legacy controller of the route as subject — same mechanism as @AdminSecurity.
-     *
-     * @return string[]
-     */
-    /**
      * Whitelists the redirect_route parameter: an unknown route name would otherwise make
      * redirectToRoute() throw a RouteNotFoundException (a 500 on an employee click).
      */
@@ -918,6 +935,13 @@ final class EverblockAdminController extends FrameworkBundleAdminController
         return in_array($requested, $allowed, true) ? $requested : 'admin_everblock_configuration';
     }
 
+    /**
+     * Permissions required by the submitted configuration operations that the current employee
+     * does not hold. Relies on the native PrestaShop voter (PageVoter) through is_granted, with
+     * the legacy controller of the route as subject — same mechanism as @AdminSecurity.
+     *
+     * @return string[]
+     */
     private function getMissingConfigurationPermissions(Request $request, \Everblock $module): array
     {
         // Read from the route attributes only: a query string must not be able to substitute

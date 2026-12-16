@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Everblock\Tools\Form;
 
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\FileType;
+use Symfony\Component\Form\Extension\Core\Type\PasswordType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -44,6 +46,7 @@ final class EverblockConfigurationType extends AbstractType
             'settings' => [
                 'EVEROPTIONS_POSITION',
                 'EVERBLOCK_MAINTENANCE_PSSWD',
+                'EVERBLOCK_MAINTENANCE_PSSWD_CLEAR',
                 'EVERBLOCK_LOAD_FRONT_CSS',
                 'EVERBLOCK_USE_OBF',
                 'EVERBLOCK_TINYMCE',
@@ -231,10 +234,16 @@ final class EverblockConfigurationType extends AbstractType
                     'data-everblock-placeholder' => 'Search position',
                 ],
             ])
-            ->add('EVERBLOCK_MAINTENANCE_PSSWD', TextType::class, [
+            ->add('EVERBLOCK_MAINTENANCE_PSSWD', PasswordType::class, [
                 'label' => 'Maintenance password',
                 'required' => false,
-                'help' => 'People with the password will be able to access the store in maintenance mode.',
+                'always_empty' => true,
+                'attr' => ['autocomplete' => 'new-password'],
+                'help' => 'People with the password will be able to access the store in maintenance mode. It is stored hashed: leave empty to keep the current one.',
+            ])
+            ->add('EVERBLOCK_MAINTENANCE_PSSWD_CLEAR', CheckboxType::class, [
+                'label' => 'Remove the maintenance password',
+                'required' => false,
             ]);
 
         $this->addSwitch($builder, 'EVERBLOCK_LOAD_FRONT_CSS', 'Load everblock.css on the front office ?');

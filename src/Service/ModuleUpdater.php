@@ -103,8 +103,18 @@ final class ModuleUpdater
                 throw new \RuntimeException('Unable to prepare the update directory in var/.');
             }
             $zipPath = $workDir . 'release.zip';
-            if (!\Tools::copy(sprintf(self::REPOSITORY_ARCHIVE, rawurlencode($tagName)), $zipPath) || !is_file($zipPath) || filesize($zipPath) < 1024) {
+            // Preferred source: the release package built by the CI from config/allowed_files.php.
+            // The raw tag archive is only a fallback and is filtered with the same allowlist below.
+            $package = isset($release['package']) && is_array($release['package']) ? $release['package'] : null;
+            $usingPackage = $package !== null && !empty($package['url']);
+            $downloadUrl = $usingPackage ? (string) $package['url'] : sprintf(self::REPOSITORY_ARCHIVE, rawurlencode($tagName));
+            if (!\Tools::copy($downloadUrl, $zipPath) || !is_file($zipPath) || filesize($zipPath) < 1024) {
                 throw new \RuntimeException('Unable to download the release archive.');
+            }
+            if ($usingPackage && !empty($package['sha256'])
+                && !hash_equals((string) $package['sha256'], (string) hash_file('sha256', $zipPath))
+            ) {
+                throw new \RuntimeException('The downloaded package does not match the sha256 digest published by GitHub, nothing was changed.');
             }
             $zip = new \ZipArchive();
             if ($zip->open($zipPath) !== true) {
@@ -119,6 +129,9 @@ final class ModuleUpdater
                 throw new \RuntimeException('Unable to locate the module files in the archive.');
             }
             $this->assertRelease($sourceDir, $result['to']);
+            if (!$usingPackage) {
+                $this->pruneToAllowlist($sourceDir);
+            }
 
             $targetDir = rtrim(_PS_MODULE_DIR_, '/\\') . DIRECTORY_SEPARATOR . $this->module->name;
             $backupDir = $this->varDir('everblock_backups') . $this->module->name . '_' . $result['from'] . '_' . date('YmdHis');
@@ -218,6 +231,36 @@ final class ModuleUpdater
         sort($backups);
         foreach (array_slice($backups, 0, max(0, count($backups) - self::KEEP_BACKUPS)) as $old) {
             $this->removeTree($old);
+        }
+    }
+
+    /**
+     * Keeps only the files of the release allowlist (config/allowed_files.php of the archive):
+     * a raw tag archive also carries .github scripts, stubs and tooling that must not reach a
+     * shop. The list is read as data (quoted strings), the archive's PHP is not executed here.
+     */
+    private function pruneToAllowlist(string $sourceDir): void
+    {
+        $listFile = $sourceDir . 'config/allowed_files.php';
+        $content = is_file($listFile) ? (string) file_get_contents($listFile) : '';
+        preg_match_all("/^\\s*'([^']+)',?\\s*$/m", $content, $matches);
+        $allowed = array_flip(array_map(static fn ($path) => str_replace('\\', '/', $path), $matches[1] ?? []));
+        if (count($allowed) < 10 || !isset($allowed['everblock.php'])) {
+            throw new \RuntimeException('The release allowlist could not be read from the archive.');
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($sourceDir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($iterator as $file) {
+            $relative = str_replace('\\', '/', substr($file->getPathname(), strlen($sourceDir)));
+            if ($file->isDir()) {
+                @rmdir($file->getPathname());
+                continue;
+            }
+            if (!isset($allowed[$relative])) {
+                @unlink($file->getPathname());
+            }
         }
     }
 

@@ -81,6 +81,9 @@ final class AdminConfigurationManager
         $data['EVERPS_FEATURES_AS_FLAGS'] = is_array($featuresAsFlags) ? array_map('intval', $featuresAsFlags) : [];
         $data['EVERBLOCK_TRANSLATION_TARGET_LANG'] = (string) (Context::getContext()->language->iso_code ?? ($languages[0]['iso_code'] ?? 'en'));
         $data['EVERBLOCK_TRANSLATION_IMPORT_FILE'] = '';
+        // Stored hashed and never sent back to the browser.
+        $data['EVERBLOCK_MAINTENANCE_PSSWD'] = '';
+        $data['EVERBLOCK_MAINTENANCE_PSSWD_CLEAR'] = false;
         $data['EVERBLOCK_TRANSLATION_UPLOAD_FILE'] = '';
         unset(
             $data['EVEROPTIONS_TITLE'],
@@ -270,10 +273,11 @@ final class AdminConfigurationManager
             $this->appendToolResult(EverblockTools::secureModuleFoldersWithApache(), $errors, $success);
         }
         if (Tools::isSubmit('submitBackupBlocks')) {
+            // The configuration table is no longer dumped: it was never restored and the file
+            // exposed every secret of the shop (mail passwords, API keys...).
             $backuped = EverblockTools::exportModuleTablesSQL();
-            $configBackuped = EverblockTools::exportConfigurationSQL();
             $this->appendBooleanResult(
-                $backuped && $configBackuped,
+                $backuped,
                 $module->l('Backup done'),
                 $module->l('Backup failed'),
                 $errors,

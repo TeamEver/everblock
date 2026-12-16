@@ -56,7 +56,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock` (
         `date_end` DATETIME DEFAULT NULL,
         `active` int(10) unsigned NOT NULL DEFAULT 0,
         PRIMARY KEY (`id_everblock`, `id_shop`)
-    ) ENGINE='._MYSQL_ENGINE_.' DEFAULT CHARSET=utf8';
+    ) ENGINE='._MYSQL_ENGINE_.' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci';
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_lang` (
     	`id_everblock` int(10) unsigned NOT NULL,
@@ -64,7 +64,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_lang` (
     	`content` text DEFAULT NULL,
         `custom_code` text DEFAULT NULL,
     	PRIMARY KEY (`id_everblock`, `id_lang`)
-    ) ENGINE='._MYSQL_ENGINE_.' DEFAULT CHARSET=utf8';
+    ) ENGINE='._MYSQL_ENGINE_.' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci';
 
 // Shortcodes
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_shortcode` (
@@ -72,7 +72,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_shortcode` (
         `shortcode` text DEFAULT NULL,
         `id_shop` int(10) unsigned NOT NULL,
         PRIMARY KEY (`id_everblock_shortcode`, `id_shop`)
-    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8';
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci';
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_shortcode_lang` (
         `id_everblock_shortcode` int(10) unsigned NOT NULL,
@@ -80,7 +80,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_shortcode_lan
         `title` text DEFAULT NULL,
         `content` text DEFAULT NULL,
         PRIMARY KEY (`id_everblock_shortcode`, `id_lang`)
-    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8';
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci';
 
 /* Tabs */
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_tabs` (
@@ -89,7 +89,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_tabs` (
          `id_tab` int(10) unsigned DEFAULT 0,
          `id_shop` int(10) unsigned DEFAULT 0,
          PRIMARY KEY (`id_everblock_tabs`, `id_tab`))
-         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_tabs_lang` (
          `id_everblock_tabs` int(10) unsigned NOT NULL,
@@ -97,7 +97,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_tabs_lang` (
          `title` varchar(255) DEFAULT NULL,
          `content` text DEFAULT NULL,
          PRIMARY KEY (`id_everblock_tabs`, `id_lang`))
-         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 /* Tabs */
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_flags` (
@@ -106,7 +106,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_flags` (
          `id_flag` int(10) unsigned DEFAULT 0,
          `id_shop` int(10) unsigned DEFAULT 0,
          PRIMARY KEY (`id_everblock_flags`, `id_flag`))
-         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_flags_lang` (
          `id_everblock_flags` int(10) unsigned NOT NULL,
@@ -114,7 +114,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_flags_lang` (
          `title` varchar(255) DEFAULT NULL,
          `content` text DEFAULT NULL,
          PRIMARY KEY (`id_everblock_flags`, `id_lang`))
-         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+         ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_modal` (
         `id_everblock_modal` int(10) unsigned NOT NULL auto_increment,
@@ -123,7 +123,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_modal` (
         `file` varchar(255) DEFAULT NULL,
         `button_file` varchar(255) DEFAULT NULL,
         PRIMARY KEY (`id_everblock_modal`))
-        ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+        ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_modal_lang` (
         `id_everblock_modal` int(10) unsigned NOT NULL,
@@ -131,7 +131,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_modal_lang` (
         `content` text DEFAULT NULL,
         `button_label` text DEFAULT NULL,
         PRIMARY KEY (`id_everblock_modal`, `id_lang`))
-        ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+        ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 // Pages
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_page` (
@@ -144,7 +144,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_page` (
         `date_add` DATETIME DEFAULT NULL,
         `date_upd` DATETIME DEFAULT NULL,
         PRIMARY KEY (`id_everblock_page`, `id_shop`)
-    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_page_lang` (
         `id_everblock_page` int(10) unsigned NOT NULL,
@@ -156,6 +156,6 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_page_lang` (
         `link_rewrite` varchar(255) DEFAULT NULL,
         `content` text DEFAULT NULL,
         PRIMARY KEY (`id_everblock_page`, `id_lang`)
-    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8;';
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
 
 return $sql;

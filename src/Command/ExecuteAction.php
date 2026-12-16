@@ -266,8 +266,7 @@ class ExecuteAction extends Command
         }
         if ($action === 'saveblocks') {
             $backuped = EverblockTools::exportModuleTablesSQL();
-            $configBackuped = EverblockTools::exportConfigurationSQL();
-            if ((bool) $backuped === true && (bool) $configBackuped === true) {
+            if ((bool) $backuped === true) {
                 try {
                     $modulePath = _PS_MODULE_DIR_ . 'everblock/';
                     $this->copyDirectory($modulePath . 'views/css', $modulePath . 'views/backup/css');

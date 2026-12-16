@@ -184,7 +184,121 @@ final class EverblockUploadGuard
             return null;
         }
 
+        // An SVG is served from the shop's own origin: opened directly, its scripts run with the
+        // shop's cookies. It is rewritten in place, active content removed, before being stored.
+        if ($extension === 'svg' && !self::sanitizeSvgFile($sourcePath)) {
+            return null;
+        }
+
         return $extension;
+    }
+
+    /** SVG elements that can run script, load a document or embed foreign markup. */
+    private const SVG_FORBIDDEN_ELEMENTS = [
+        'script', 'foreignobject', 'iframe', 'embed', 'object', 'handler', 'listener', 'audio', 'video',
+    ];
+
+    /** Attributes carrying a URL: only same document references (#id) and raster data URIs are kept. */
+    private const SVG_URL_ATTRIBUTES = ['href', 'src', 'action', 'formaction', 'from', 'to', 'values', 'by'];
+
+    /**
+     * Rewrites an SVG file without its active content. Returns false when the file cannot be
+     * parsed safely (DOCTYPE / entities, invalid XML): the upload is then refused.
+     */
+    public static function sanitizeSvgFile(string $path): bool
+    {
+        $content = @file_get_contents($path, false, null, 0, 2 * 1024 * 1024 + 1);
+        if (!is_string($content) || $content === '' || strlen($content) > 2 * 1024 * 1024) {
+            return false;
+        }
+        $clean = self::sanitizeSvgString($content);
+        if ($clean === null) {
+            return false;
+        }
+
+        return @file_put_contents($path, $clean) !== false;
+    }
+
+    public static function sanitizeSvgString(string $content): ?string
+    {
+        // No DTD at all: entities are the vector of billion laughs and external entity attacks.
+        if (stripos($content, '<!DOCTYPE') !== false || stripos($content, '<!ENTITY') !== false) {
+            return null;
+        }
+        if (!class_exists(DOMDocument::class)) {
+            return null;
+        }
+        $previousErrors = libxml_use_internal_errors(true);
+        $document = new DOMDocument();
+        $loaded = @$document->loadXML($content, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previousErrors);
+        if (!$loaded || $document->documentElement === null
+            || strtolower($document->documentElement->localName) !== 'svg'
+        ) {
+            return null;
+        }
+
+        $xpath = new \DOMXPath($document);
+        // Processing instructions (xml-stylesheet...) can load external resources.
+        foreach (iterator_to_array($xpath->query('//processing-instruction()')) as $node) {
+            $node->parentNode->removeChild($node);
+        }
+        foreach (iterator_to_array($document->getElementsByTagName('*')) as $element) {
+            if ($element->parentNode === null) {
+                continue;
+            }
+            $name = strtolower($element->localName);
+            if (in_array($name, self::SVG_FORBIDDEN_ELEMENTS, true)) {
+                $element->parentNode->removeChild($element);
+                continue;
+            }
+            if (($name === 'animate' || $name === 'set' || $name === 'animatetransform' || $name === 'animatemotion')
+                && preg_match('/href|^on/i', (string) $element->getAttribute('attributeName'))
+            ) {
+                $element->parentNode->removeChild($element);
+                continue;
+            }
+            if ($name === 'style' && self::isDangerousCss($element->textContent)) {
+                $element->parentNode->removeChild($element);
+                continue;
+            }
+            foreach (iterator_to_array($element->attributes) as $attribute) {
+                $attrName = strtolower($attribute->localName);
+                $value = (string) $attribute->value;
+                $remove = strpos($attrName, 'on') === 0
+                    || ($attrName === 'style' && self::isDangerousCss($value))
+                    || (in_array($attrName, self::SVG_URL_ATTRIBUTES, true) && !self::isSafeSvgReference($value));
+                if ($remove) {
+                    $element->removeAttributeNode($attribute);
+                }
+            }
+        }
+
+        $clean = $document->saveXML($document->documentElement);
+
+        return is_string($clean) && $clean !== '' ? $clean : null;
+    }
+
+    private static function isSafeSvgReference(string $value): bool
+    {
+        $value = trim(preg_replace('/[\x00-\x20]+/', '', $value));
+        if ($value === '' || $value[0] === '#') {
+            return true;
+        }
+
+        return (bool) preg_match('#^data:image/(?:png|jpe?g|gif|webp);base64,#i', $value);
+    }
+
+    private static function isDangerousCss(string $css): bool
+    {
+        $css = strtolower(preg_replace('/[\x00-\x20]+|\\\\/', '', $css));
+
+        return strpos($css, 'javascript:') !== false
+            || strpos($css, 'expression(') !== false
+            || strpos($css, '@import') !== false
+            || strpos($css, '-moz-binding') !== false
+            || (bool) preg_match('/url\((?![\'"]?#)/', $css);
     }
 
     /**

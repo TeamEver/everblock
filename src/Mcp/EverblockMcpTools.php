@@ -52,6 +52,8 @@ use PrestaShop\Module\PsMcpServer\Server\Exceptions\PsMcpToolCallException;
  */
 final class EverblockMcpTools
 {
+    use EverblockMcpSupport;
+
     private const DEVICES = ['all' => 0, 'desktop' => 1, 'tablet' => 2, 'mobile' => 4];
     private const TARGET_LISTS = [
         'categories' => 'categories',
@@ -106,6 +108,8 @@ final class EverblockMcpTools
     )]
     public function blocksList(string $hook = '', string $status = 'all', string $search = '', string $lang = '', int $page = 1, int $perPage = 50): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $shopId = $this->shopId();
         $langId = $this->resolveLang($lang);
         $where = ['b.id_shop = ' . $shopId];
@@ -174,6 +178,8 @@ final class EverblockMcpTools
     #[PsMcpSchema(properties: ['id' => ['type' => 'integer', 'minimum' => 1]], required: ['id'])]
     public function blockGet(int $id): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         return $this->describeBlock($this->loadBlock($id));
     }
 
@@ -189,6 +195,8 @@ final class EverblockMcpTools
     )]
     public function hooksList(string $search = '', bool $onlyUsed = false): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $shopId = $this->shopId();
         $moduleId = (int) \Module::getModuleIdByName('everblock');
         $where = ['h.name NOT LIKE "action%"', 'h.name NOT LIKE "filter%"'];
@@ -233,6 +241,8 @@ final class EverblockMcpTools
     )]
     public function shortcodesDoc(string $search = ''): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $needle = mb_strtolower(trim($search));
         $families = [];
         foreach (ShortcodeDocumentationProvider::getDocumentation($this->module()) as $family) {
@@ -303,6 +313,8 @@ final class EverblockMcpTools
         ?int $idCustomer = null,
         string $lang = '',
     ): array {
+        $this->assertToolPermission(__FUNCTION__);
+
         $block = new \EverBlockClass($id, null, $this->shopId());
         if (empty($block->id)) {
             throw new PsMcpToolCallException(sprintf('Bloc #%d introuvable.', $id));
@@ -352,6 +364,8 @@ final class EverblockMcpTools
     #[PsMcpSchema(properties: ['days' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 365, 'default' => 7, 'description' => 'Horizon des fins de publication proches.']])]
     public function audit(int $days = 7): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $db = \Db::getInstance();
         $shopId = $this->shopId();
         $now = date('Y-m-d H:i:s');
@@ -510,6 +524,8 @@ final class EverblockMcpTools
     )]
     public function updateCheck(bool $refresh = true): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $module = $this->module();
 
         return (new ModuleUpdater($module, new GithubReleaseChecker((string) $module->version)))->status($refresh)
@@ -602,6 +618,8 @@ final class EverblockMcpTools
         ?string $background = null,
         ?string $dataAttribute = null,
     ): array {
+        $this->assertToolPermission(__FUNCTION__);
+
         // Tous les paramètres, par nom : la prévalidation reçoit exactement les mêmes.
         $data = $this->checkBlockSave(...get_defined_vars());
         $languages = \Language::getLanguages(false);
@@ -738,6 +756,8 @@ final class EverblockMcpTools
     #[PsMcpSchema(properties: ['id' => ['type' => 'integer', 'minimum' => 1], 'active' => ['type' => 'boolean']], required: ['id', 'active'])]
     public function blockToggle(int $id, bool $active): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $block = $this->loadBlock($id);
         $changed = (bool) $block->active !== $active;
         if ($changed) {
@@ -769,6 +789,8 @@ final class EverblockMcpTools
     )]
     public function blockDuplicate(int $id, ?string $hook = null, ?string $name = null, bool $active = false): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $data = $this->checkBlockDuplicate($id, $hook, $name, $active);
         $newId = $this->saveHandler()->handle(new SaveAdminItemCommand('blocks', null, $this->shopId(), $data, \Language::getLanguages(false)));
         if ($newId <= 0) {
@@ -808,6 +830,8 @@ final class EverblockMcpTools
     #[PsMcpSchema(properties: ['id' => ['type' => 'integer', 'minimum' => 1]], required: ['id'])]
     public function blockDelete(int $id): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $block = $this->loadBlock($id);
         $deleted = (new DeleteAdminItemHandler(
             $this->blockRepository(),
@@ -836,6 +860,8 @@ final class EverblockMcpTools
     )]
     public function cacheClear(): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         EverblockCache::clearAllModuleCache();
 
         return ['cleared' => true];

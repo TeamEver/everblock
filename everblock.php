@@ -122,7 +122,7 @@ class Everblock extends Module
     {
         $this->name = 'everblock';
         $this->tab = 'front_office_features';
-        $this->version = '9.0.10';
+        $this->version = '9.0.11';
         $this->author = 'Team Ever';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -686,6 +686,8 @@ class Everblock extends Module
         Configuration::deleteByName('EVERBLOCK_CACHE_GENERATION');
         Configuration::deleteByName(EverblockCustomerLoginToken::CONFIG_SECRET);
         Configuration::deleteByName(self::CRON_TOKEN_CONFIG_KEY);
+        Configuration::deleteByName('EVERBLOCK_MAINTENANCE_PSSWD');
+        Configuration::deleteByName('EVERBLOCK_MAINTENANCE_FAILS');
         $uninstalled = (parent::uninstall()
             && $this->uninstallModuleTab('AdminEverBlockConfiguration')
             && $this->uninstallModuleTab('AdminEverBlock')
@@ -1925,7 +1927,7 @@ class Everblock extends Module
     protected function isPreviewableModalFile($path)
     {
         $extension = Tools::strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
-        $previewableExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif'];
+        $previewableExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif'];
 
         return $extension !== '' && in_array($extension, $previewableExtensions, true);
     }
@@ -2138,7 +2140,7 @@ class Everblock extends Module
         $configData = [
             'EVEROPTIONS_POSITION' => Configuration::get('EVEROPTIONS_POSITION'),
             'EVEROPTIONS_TITLE' => $this->getConfigInMultipleLangs('EVEROPTIONS_TITLE'),
-            'EVERBLOCK_MAINTENANCE_PSSWD' => Configuration::get('EVERBLOCK_MAINTENANCE_PSSWD'),
+            'EVERBLOCK_MAINTENANCE_PSSWD' => '',
             'EVERINSTA_ACCESS_TOKEN' => Configuration::get('EVERINSTA_ACCESS_TOKEN'),
             'EVERINSTA_LINK' => Configuration::get('EVERINSTA_LINK'),
             'EVERINSTA_SHOW_CAPTION' => Configuration::get('EVERINSTA_SHOW_CAPTION'),
@@ -2467,10 +2469,15 @@ class Everblock extends Module
             $formTitle,
             true
         );
-        Configuration::updateValue(
-            'EVERBLOCK_MAINTENANCE_PSSWD',
-            Tools::getValue('EVERBLOCK_MAINTENANCE_PSSWD')
-        );
+        // Maintenance password: hashed, an empty field keeps the current one.
+        if (Tools::getValue('EVERBLOCK_MAINTENANCE_PSSWD_CLEAR')) {
+            Configuration::updateValue('EVERBLOCK_MAINTENANCE_PSSWD', '');
+        } elseif ((string) Tools::getValue('EVERBLOCK_MAINTENANCE_PSSWD') !== '') {
+            Configuration::updateValue(
+                'EVERBLOCK_MAINTENANCE_PSSWD',
+                password_hash((string) Tools::getValue('EVERBLOCK_MAINTENANCE_PSSWD'), PASSWORD_DEFAULT)
+            );
+        }
         Configuration::updateValue(
             'EVERINSTA_ACCESS_TOKEN',
             Tools::getValue('EVERINSTA_ACCESS_TOKEN')
@@ -2942,29 +2949,11 @@ class Everblock extends Module
 
     public function hookActionOutputHTMLBefore($params)
     {
-        if (Tools::getValue('evermaintenancepassword')
-            && Tools::getValue('evermaintenancepassword') == Configuration::get('EVERBLOCK_MAINTENANCE_PSSWD')
+        // POST only: a password in a query string ends up in access logs, proxies and Referer.
+        if (isset($_POST['evermaintenancepassword']) && is_string($_POST['evermaintenancepassword'])
+            && $_POST['evermaintenancepassword'] !== ''
         ) {
-            $userIp = Tools::getRemoteAddr();  // Obtenir l'IP de l'utilisateur
-
-            // Récupérer la liste actuelle des IPs autorisées depuis la configuration
-            $ips = Configuration::get('PS_MAINTENANCE_IP');
-
-            if ($ips) {
-                $ipsArray = explode(',', $ips);  // Transformer la chaîne en tableau
-            } else {
-                $ipsArray = [];
-            }
-
-            // Vérifier si l'IP de l'utilisateur n'est pas déjà dans la liste
-            if (!in_array($userIp, $ipsArray)) {
-                $ipsArray[] = $userIp;  // Ajouter l'IP de l'utilisateur au tableau
-                $newIps = implode(',', $ipsArray);  // Transformer le tableau en chaîne
-                Configuration::updateValue('PS_MAINTENANCE_IP', $newIps);  // Mettre à jour la configuration avec la nouvelle liste d'IPs
-            }
-            Tools::redirect(
-                Tools::getHttpHost(true) . __PS_BASE_URI__
-            );
+            $this->processMaintenancePassword((string) $_POST['evermaintenancepassword']);
         }
         $txt = $params['html'];
         if (!EverblockTools::hasShortcodeToken($txt)) {
@@ -2986,6 +2975,110 @@ class Everblock extends Module
             );
             return $params['html'];
         }
+    }
+
+    /** Failed maintenance password attempts allowed per IP and per window. */
+    const MAINTENANCE_MAX_ATTEMPTS = 5;
+    const MAINTENANCE_ATTEMPT_WINDOW = 900;
+
+    /**
+     * Grants maintenance access to the visitor IP when the password matches.
+     *
+     * Hardening: constant time comparison of a hashed password (legacy plain values are migrated
+     * on first success), attempts throttled per IP, and no whitelisting when the IP is clearly
+     * a reverse proxy / CDN address (that would open the maintenance to every visitor).
+     */
+    protected function processMaintenancePassword(string $submitted): void
+    {
+        $userIp = (string) Tools::getRemoteAddr();
+        if ($userIp === '' || $this->isMaintenanceThrottled($userIp)) {
+            return;
+        }
+        if (!$this->checkMaintenancePassword($submitted)) {
+            $this->recordMaintenanceFailure($userIp);
+
+            return;
+        }
+        $forwarded = !empty($_SERVER['HTTP_X_FORWARDED_FOR']) || !empty($_SERVER['HTTP_CF_CONNECTING_IP'])
+            || !empty($_SERVER['HTTP_X_REAL_IP']);
+        if ($forwarded && isset($_SERVER['REMOTE_ADDR']) && $userIp === (string) $_SERVER['REMOTE_ADDR']) {
+            // The request went through a proxy PrestaShop does not unwrap: whitelisting this
+            // address would whitelist the proxy itself.
+            PrestaShopLogger::addLog(
+                'Ever Block maintenance: valid password but the visitor IP could not be told apart from a proxy address (' . $userIp . '), access not granted.',
+                2
+            );
+
+            return;
+        }
+        $ips = (string) Configuration::get('PS_MAINTENANCE_IP');
+        $ipsArray = $ips !== '' ? array_map('trim', explode(',', $ips)) : [];
+        if (!in_array($userIp, $ipsArray, true)) {
+            $ipsArray[] = $userIp;
+            Configuration::updateValue('PS_MAINTENANCE_IP', implode(',', $ipsArray));
+            PrestaShopLogger::addLog('Ever Block maintenance: IP ' . $userIp . ' added to the maintenance whitelist with the maintenance password.', 1);
+        }
+        Tools::redirect(Tools::getHttpHost(true) . __PS_BASE_URI__);
+    }
+
+    protected function checkMaintenancePassword(string $submitted): bool
+    {
+        $stored = (string) Configuration::get('EVERBLOCK_MAINTENANCE_PSSWD');
+        if ($stored === '' || $submitted === '') {
+            return false;
+        }
+        $info = password_get_info($stored);
+        if (!empty($info['algo'])) {
+            return password_verify($submitted, $stored);
+        }
+        // Value saved in clear text by a previous version: compare in constant time, then hash it.
+        if (hash_equals($stored, $submitted)) {
+            Configuration::updateValue('EVERBLOCK_MAINTENANCE_PSSWD', password_hash($submitted, PASSWORD_DEFAULT));
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<string, array{0: int, 1: int}> ip hash => [failures, window start]
+     */
+    protected function getMaintenanceFailures(): array
+    {
+        $failures = json_decode((string) Configuration::getGlobalValue('EVERBLOCK_MAINTENANCE_FAILS'), true);
+        if (!is_array($failures)) {
+            return [];
+        }
+        $now = time();
+
+        return array_filter($failures, static function ($entry) use ($now) {
+            return is_array($entry) && isset($entry[1]) && ($now - (int) $entry[1]) < self::MAINTENANCE_ATTEMPT_WINDOW;
+        });
+    }
+
+    protected function isMaintenanceThrottled(string $ip): bool
+    {
+        $failures = $this->getMaintenanceFailures();
+        $key = hash('sha256', $ip);
+
+        return isset($failures[$key]) && (int) $failures[$key][0] >= self::MAINTENANCE_MAX_ATTEMPTS;
+    }
+
+    protected function recordMaintenanceFailure(string $ip): void
+    {
+        $failures = $this->getMaintenanceFailures();
+        $key = hash('sha256', $ip);
+        if (isset($failures[$key])) {
+            $failures[$key][0] = (int) $failures[$key][0] + 1;
+        } else {
+            $failures[$key] = [1, time()];
+        }
+        // Bounded storage: keep the most recent entries only.
+        if (count($failures) > 500) {
+            $failures = array_slice($failures, -500, null, true);
+        }
+        Configuration::updateGlobalValue('EVERBLOCK_MAINTENANCE_FAILS', json_encode($failures));
     }
 
     public function hookDisplayMaintenance($params)

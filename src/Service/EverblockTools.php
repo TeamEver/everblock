@@ -63,6 +63,41 @@ if (!defined('_PS_VERSION_')) {
 
 class EverblockTools
 {
+    /**
+     * Upper bound for any product count a shortcode can request. Shortcodes are also rendered on
+     * the whole page output (hookActionOutputHTMLBefore), so their attributes can come from text a
+     * visitor managed to get reflected in the page (search query, product review...): without a
+     * ceiling, [random_product nb=100000] is an anonymous memory exhaustion.
+     */
+    public const MAX_SHORTCODE_LIMIT = 100;
+
+    /** Upper bound, in days, for the time window of the best sales shortcodes. */
+    public const MAX_SHORTCODE_DAYS = 3650;
+
+    protected static function clampShortcodeLimit(int $limit): int
+    {
+        return $limit > self::MAX_SHORTCODE_LIMIT ? self::MAX_SHORTCODE_LIMIT : $limit;
+    }
+
+    protected static function clampShortcodeDays(?int $days): ?int
+    {
+        if ($days === null) {
+            return null;
+        }
+
+        return $days > self::MAX_SHORTCODE_DAYS ? self::MAX_SHORTCODE_DAYS : $days;
+    }
+
+    /**
+     * Only display hooks may be triggered from content: {hook h='...'} and [widget] are also
+     * interpreted on the whole page output, so an action hook name (actionClearCache...) would
+     * let a visitor run side effects.
+     */
+    public static function isRenderableHookName(string $hookName): bool
+    {
+        return (bool) preg_match('/^display[A-Za-z0-9_]*$/i', $hookName);
+    }
+
     public static function linkRewrite(string $value): string
     {
         if (method_exists(Tools::class, 'str2url')) {
@@ -327,7 +362,7 @@ class EverblockTools
             }
 
             $match = isset($attrs['match']) && strtolower($attrs['match']) === 'all' ? 'all' : 'any';
-            $limit = isset($attrs['limit']) ? max(1, (int) $attrs['limit']) : 12;
+            $limit = static::clampShortcodeLimit(isset($attrs['limit']) ? max(1, (int) $attrs['limit']) : 12);
             $offset = isset($attrs['offset']) ? max(0, (int) $attrs['offset']) : 0;
             $order = isset($attrs['order']) ? strtolower($attrs['order']) : 'position';
             $way = isset($attrs['way']) ? strtolower($attrs['way']) : 'asc';
@@ -497,7 +532,7 @@ class EverblockTools
             $idShopGroup = (int) $context->shop->id_shop_group;
             $idLang = (int) $context->language->id;
 
-            $limit = isset($attrs['limit']) ? max(1, (int) $attrs['limit']) : 10;
+            $limit = static::clampShortcodeLimit(isset($attrs['limit']) ? max(1, (int) $attrs['limit']) : 10);
             $offset = isset($attrs['offset']) ? max(0, (int) $attrs['offset']) : 0;
             $threshold = isset($attrs['threshold'])
                 ? (int) $attrs['threshold']
@@ -532,7 +567,7 @@ class EverblockTools
                 $way = 'asc';
             }
 
-            $days = isset($attrs['days']) ? max(0, (int) $attrs['days']) : 0;
+            $days = (int) static::clampShortcodeDays(isset($attrs['days']) ? max(0, (int) $attrs['days']) : 0);
 
             $idCategories = isset($attrs['id_category']) ? array_filter(array_map('intval', (array) $attrs['id_category'])) : [];
             $idManufacturers = isset($attrs['id_manufacturer']) ? array_filter(array_map('intval', (array) $attrs['id_manufacturer'])) : [];
@@ -774,7 +809,7 @@ class EverblockTools
         );
 
         foreach ($matches as $match) {
-            $limit = isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 4);
+            $limit = static::clampShortcodeLimit(isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 4));
             $orderBy = isset($match[3]) ? strtolower($match[3]) : 'id_product';
             $orderWay = isset($match[4]) ? strtoupper($match[4]) : 'ASC';
             $carousel = isset($match[5]) && strtolower($match[5]) === 'true';
@@ -1561,7 +1596,11 @@ class EverblockTools
         preg_match_all('/\[product\s+(\d+(?:,\s*\d+)*)(?:\s+carousel=(true|false))?\]/i', $txt, $matches, PREG_SET_ORDER);
 
         foreach ($matches as $match) {
-            $productIdsArray = array_map('intval', explode(',', $match[1]));
+            $productIdsArray = array_slice(
+                array_values(array_unique(array_map('intval', explode(',', $match[1])))),
+                0,
+                self::MAX_SHORTCODE_LIMIT
+            );
             $carousel = isset($match[2]) && $match[2] === 'true';
             $everPresentProducts = static::everPresentProducts($productIdsArray, $context);
 
@@ -2407,6 +2446,9 @@ class EverblockTools
             $moduleName = $matches[1];
             $hookName = $matches[2];
 
+            if (!Validate::isModuleName($moduleName) || !static::isRenderableHookName($hookName)) {
+                return '';
+            }
             if (Module::isInstalled($moduleName) && Module::isEnabled($moduleName)) {
                 $module = Module::getInstanceByName($moduleName);
                 if (method_exists($module, 'renderWidget')) {
@@ -2540,7 +2582,11 @@ class EverblockTools
     {
         preg_match_all('/\{hook h=\'(.*?)\'\}/', $txt, $matches);
         if (!empty($matches[1])) {
-            foreach ($matches[1] as $hookName) {
+            foreach (array_unique($matches[1]) as $hookName) {
+                if (!static::isRenderableHookName($hookName)) {
+                    $txt = str_replace("{hook h='$hookName'}", '', $txt);
+                    continue;
+                }
                 $hookContent = Hook::exec($hookName, [], null, true);
                 $hookContentString = '';
                 if (is_array($hookContent)) {
@@ -2710,6 +2756,26 @@ class EverblockTools
      *
      * @example $html = EverblockTools::getEverBlockShortcode('[everblock 12]', $context);
      */
+    /**
+     * Authorisation rules a block must satisfy to be embedded with [everblock N]: the very rules
+     * Everblock::everHook() and controllers/front/modal.php apply (active, publication window,
+     * customer groups). The shortcode is also interpreted on the whole page output, so without
+     * them a visitor getting "[everblock 12]" reflected in a page (search box) could read a
+     * disabled, scheduled or group restricted block. Page placement flags (only_home, device...)
+     * stay display settings and are not re-applied, as in the modal controller.
+     */
+    protected static function isEmbeddedBlockVisible($block): bool
+    {
+        if (!(bool) $block->active) {
+            return false;
+        }
+        if (!EverblockClass::isWithinPublicationDates($block->date_start, $block->date_end)) {
+            return false;
+        }
+
+        return EverblockClass::isAllowedForGroups($block->groups, EverblockClass::resolveCustomerGroups());
+    }
+
     public static function getEverBlockShortcode(string $txt, Context $context): string
     {
         $idLang = (int) $context->language->id;
@@ -2724,7 +2790,7 @@ class EverblockTools
                     $idShop
                 );
 
-                if (!Validate::isLoadedObject($everblock)) {
+                if (!Validate::isLoadedObject($everblock) || !static::isEmbeddedBlockVisible($everblock)) {
                     return '';
                 }
 
@@ -2744,7 +2810,7 @@ class EverblockTools
         // Update regex to capture optional params nb, limit, carousel, orderby and orderway
         preg_match_all('/\[random_product(?:\s+nb="?(\d+)")?(?:\s+limit="?(\d+)")?(?:\s+carousel=(true|false))?(?:\s+orderby="?(\w+)"?)?(?:\s+orderway="?(ASC|DESC)"?)?\]/i', $txt, $matches, PREG_SET_ORDER);
         foreach ($matches as $match) {
-            $limit = isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 8);
+            $limit = static::clampShortcodeLimit(isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 8));
             $carousel = isset($match[3]) && $match[3] === 'true';
             $orderBy = isset($match[4]) ? strtolower($match[4]) : '';
             $orderWay = isset($match[5]) ? strtoupper($match[5]) : 'ASC';
@@ -2814,7 +2880,7 @@ class EverblockTools
         preg_match_all('/\[last-products(?:\s+(\d+))?(?:\s+nb=(\d+))?(?:\s+limit=(\d+))?(?:\s+carousel=(true|false))?(?:\s+orderby="?(\w+)"?)?(?:\s+orderway="?(ASC|DESC)"?)?\]/i', $txt, $matches, PREG_SET_ORDER);
 
         foreach ($matches as $match) {
-            $limit = isset($match[2]) && $match[2] !== '' ? (int) $match[2] : (isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[3]) ? (int) $match[3] : 8));
+            $limit = static::clampShortcodeLimit(isset($match[2]) && $match[2] !== '' ? (int) $match[2] : (isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[3]) ? (int) $match[3] : 8)));
             $carousel = isset($match[4]) && $match[4] === 'true';
             $orderBy = isset($match[5]) ? strtolower($match[5]) : 'date_add';
             $orderWay = isset($match[6]) ? strtoupper($match[6]) : 'DESC';
@@ -2881,7 +2947,7 @@ class EverblockTools
         preg_match_all('/\[recently_viewed(?:\s+nb=(\d+))?(?:\s+carousel=(true|false))?\]/i', $txt, $matches, PREG_SET_ORDER);
 
         foreach ($matches as $match) {
-            $limit = isset($match[1]) ? (int) $match[1] : 4;
+            $limit = static::clampShortcodeLimit(isset($match[1]) ? (int) $match[1] : 4);
             $carousel = isset($match[2]) && $match[2] === 'true';
             $viewed = isset($context->cookie->viewed) ? (string) $context->cookie->viewed : '';
             $ids = array_filter(array_map('intval', array_reverse(array_unique(explode(',', $viewed)))));
@@ -2925,7 +2991,7 @@ class EverblockTools
         preg_match_all('/\[promo-products(?:\s+(\d+))?(?:\s+nb=(\d+))?(?:\s+limit=(\d+))?(?:\s+carousel=(true|false))?(?:\s+orderby="?(\w+)"?)?(?:\s+orderway="?(ASC|DESC)"?)?\]/i', $txt, $matches, PREG_SET_ORDER);
 
         foreach ($matches as $match) {
-            $limit = isset($match[2]) && $match[2] !== '' ? (int) $match[2] : (isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[3]) ? (int) $match[3] : 8));
+            $limit = static::clampShortcodeLimit(isset($match[2]) && $match[2] !== '' ? (int) $match[2] : (isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[3]) ? (int) $match[3] : 8)));
             $carousel = isset($match[4]) && $match[4] === 'true';
             $orderBy = isset($match[5]) ? strtolower($match[5]) : 'date_add';
             $orderWay = isset($match[6]) ? strtoupper($match[6]) : 'DESC';
@@ -2998,8 +3064,8 @@ class EverblockTools
         );
 
         foreach ($matches as $match) {
-            $limit = isset($match[1]) && $match[1] !== '' ? (int)$match[1] : (isset($match[2]) ? (int)$match[2] : 10);
-            $days = isset($match[3]) ? (int)$match[3] : null;
+            $limit = static::clampShortcodeLimit(isset($match[1]) && $match[1] !== '' ? (int)$match[1] : (isset($match[2]) ? (int)$match[2] : 10));
+            $days = static::clampShortcodeDays(isset($match[3]) ? (int)$match[3] : null);
             $carousel = isset($match[4]) && $match[4] === 'true';
             $orderBy = isset($match[5]) ? strtolower($match[5]) : 'total_quantity';
             $orderWay = isset($match[6]) ? strtoupper($match[6]) : 'DESC';
@@ -3081,8 +3147,8 @@ class EverblockTools
 
         foreach ($matches as $match) {
             $categoryId = (int)$match[1];
-            $limit = isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10);
-            $days = isset($match[4]) ? (int)$match[4] : null;
+            $limit = static::clampShortcodeLimit(isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10));
+            $days = static::clampShortcodeDays(isset($match[4]) ? (int)$match[4] : null);
             $carousel = isset($match[5]) && $match[5] === 'true';
             $orderBy = isset($match[6]) ? strtolower($match[6]) : 'total_quantity';
             $orderWay = isset($match[7]) ? strtoupper($match[7]) : 'DESC';
@@ -3155,8 +3221,8 @@ class EverblockTools
 
         foreach ($matches as $match) {
             $brandId = (int)$match[1];
-            $limit = isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10);
-            $days = isset($match[4]) ? (int)$match[4] : null;
+            $limit = static::clampShortcodeLimit(isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10));
+            $days = static::clampShortcodeDays(isset($match[4]) ? (int)$match[4] : null);
             $carousel = isset($match[5]) && $match[5] === 'true';
             $orderBy = isset($match[6]) ? strtolower($match[6]) : 'total_quantity';
             $orderWay = isset($match[7]) ? strtoupper($match[7]) : 'DESC';
@@ -3229,8 +3295,8 @@ class EverblockTools
 
         foreach ($matches as $match) {
             $featureId = (int)$match[1];
-            $limit = isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10);
-            $days = isset($match[4]) ? (int)$match[4] : null;
+            $limit = static::clampShortcodeLimit(isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10));
+            $days = static::clampShortcodeDays(isset($match[4]) ? (int)$match[4] : null);
             $carousel = isset($match[5]) && $match[5] === 'true';
             $orderBy = isset($match[6]) ? strtolower($match[6]) : 'total_quantity';
             $orderWay = isset($match[7]) ? strtoupper($match[7]) : 'DESC';
@@ -3303,8 +3369,8 @@ class EverblockTools
 
         foreach ($matches as $match) {
             $featureValueId = (int)$match[1];
-            $limit = isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10);
-            $days = isset($match[4]) ? (int)$match[4] : null;
+            $limit = static::clampShortcodeLimit(isset($match[2]) && $match[2] !== '' ? (int)$match[2] : (isset($match[3]) ? (int)$match[3] : 10));
+            $days = static::clampShortcodeDays(isset($match[4]) ? (int)$match[4] : null);
             $carousel = isset($match[5]) && $match[5] === 'true';
             $orderBy = isset($match[6]) ? strtolower($match[6]) : 'total_quantity';
             $orderWay = isset($match[7]) ? strtoupper($match[7]) : 'DESC';
@@ -3380,7 +3446,7 @@ class EverblockTools
         );
 
         foreach ($matches as $match) {
-            $limit = isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 8);
+            $limit = static::clampShortcodeLimit(isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 8));
             $orderBy = isset($match[3]) ? strtolower($match[3]) : 'position';
             $orderWay = isset($match[4]) ? strtoupper($match[4]) : 'ASC';
 
@@ -3470,7 +3536,7 @@ class EverblockTools
         );
 
         foreach ($matches as $match) {
-            $limit = isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 0);
+            $limit = static::clampShortcodeLimit(isset($match[1]) && $match[1] !== '' ? (int) $match[1] : (isset($match[2]) ? (int) $match[2] : 0));
             if ($limit <= 0) {
                 continue;
             }
@@ -5045,15 +5111,22 @@ class EverblockTools
      */
     private static function interpolateSqlParams(string $sql, array $params): string
     {
-        uksort($params, static fn (string $left, string $right): int => strlen($right) <=> strlen($left));
-        foreach ($params as $name => $value) {
-            $sqlValue = is_int($value) || ctype_digit((string) $value)
-                ? (string) (int) $value
-                : "'" . pSQL((string) $value) . "'";
-            $sql = str_replace(':' . $name, $sqlValue, $sql);
-        }
+        // Single pass: a value is never scanned again, so a value containing ":vis0" can no longer
+        // be substituted a second time and break the quoting (successive str_replace did).
+        return (string) preg_replace_callback(
+            '/:([A-Za-z_][A-Za-z0-9_]*)/',
+            static function (array $match) use ($params): string {
+                if (!array_key_exists($match[1], $params)) {
+                    return $match[0];
+                }
+                $value = $params[$match[1]];
 
-        return $sql;
+                return is_int($value) || ctype_digit((string) $value)
+                    ? (string) (int) $value
+                    : "'" . pSQL((string) $value) . "'";
+            },
+            $sql
+        );
     }
 
     public static function everPresentProducts(array $result, Context $context): array
@@ -5147,130 +5220,109 @@ class EverblockTools
     }
 
     /**
+     * Backup file of the module tables. Kept in var/ (outside the web root of most setups and
+     * never in the module folder: the .htaccess there only protects Apache, not nginx).
+     */
+    public static function getBackupFilePath(): string
+    {
+        return rtrim(_PS_ROOT_DIR_, '/\\') . '/var/everblock_backups/dump.sql';
+    }
+
+    /**
+     * Files written in the module folder by previous versions: dump.sql (block contents) and
+     * configuration.sql (the WHOLE configuration table, secrets included). Both were readable
+     * over HTTP on servers that ignore .htaccess.
+     *
+     * @return string[]
+     */
+    public static function getLegacyBackupFilePaths(): array
+    {
+        return [
+            _PS_MODULE_DIR_ . 'everblock/dump.sql',
+            _PS_MODULE_DIR_ . 'everblock/configuration.sql',
+        ];
+    }
+
+    public static function removeLegacyBackupFiles(): void
+    {
+        foreach (static::getLegacyBackupFilePaths() as $legacyPath) {
+            if (is_file($legacyPath)) {
+                @unlink($legacyPath);
+            }
+        }
+    }
+
+    /**
+     * Every table of the module, read from the database rather than from a hand kept list (the
+     * previous list had drifted and missed pages, flags and product modals).
+     *
+     * @return string[]
+     */
+    protected static function getModuleTables(): array
+    {
+        $db = Db::getInstance();
+        $prefix = _DB_PREFIX_ . 'everblock';
+        $rows = $db->executeS('SHOW TABLES LIKE "' . pSQL(addcslashes($prefix, '%_')) . '%"');
+        $tables = [];
+        foreach ((array) $rows as $row) {
+            $table = (string) reset($row);
+            if ($table === $prefix || strpos($table, $prefix . '_') === 0) {
+                $tables[] = $table;
+            }
+        }
+        sort($tables);
+
+        return $tables;
+    }
+
+    /**
      * Exporte les données des tables de module dans un fichier SQL.
+     *
+     * Values are escaped with html allowed (pSQL($value, true)): without it, Db::escape() runs
+     * strip_tags() and the backup silently lost every tag of the block contents. Numbers are
+     * kept as quoted strings, MySQL converts them losslessly (an (int) cast truncated decimals).
      *
      * @return bool True en cas de succès, sinon False.
      */
     public static function exportModuleTablesSQL(): bool
     {
-        // Liste des tables de module sans préfixe
-        $tables = [
-            _DB_PREFIX_ . 'everblock',
-            _DB_PREFIX_ . 'everblock_lang',
-            _DB_PREFIX_ . 'everblock_shortcode',
-            _DB_PREFIX_ . 'everblock_shortcode_lang',
-            _DB_PREFIX_ . 'everblock_tabs',
-            _DB_PREFIX_ . 'everblock_tabs_lang',
-        ];
-        // Valider et nettoyer les noms de table (vous pouvez ajouter d'autres vérifications ici)
-        $validTables = [];
-        foreach ($tables as $table) {
-            $table = bqSQL(trim($table));
-            if (!empty($table)) {
-                if (static::ifTableExists($table)) {
-                    $validTables[] = pSQL($table);
-                }
-            }
-        }
-        if (empty($validTables)) {
+        $tables = static::getModuleTables();
+        if (empty($tables)) {
             return false;
         }
-        // Générer une requête SQL pour extraire les tables spécifiées
-        $tablesString = implode(',', $validTables);
-        // Exécutez la requête SQL pour récupérer les données de la base de données PrestaShop
         $db = Db::getInstance();
         $sqlData = '';
-        foreach ($validTables as $tableName) {
-            $tableName = bqSQL(trim($tableName));
-            // Obtenir la structure de la table (inclut les contraintes et les index)
-            $createTableSql = static::getTableStructure($tableName);
-            // Ajoutez DROP TABLE
+        foreach ($tables as $tableName) {
+            $tableName = bqSQL($tableName);
+            $createTableSql = static::getTableStructure('`' . $tableName . '`');
+            if (!$createTableSql) {
+                return false;
+            }
             $sqlData .= "DROP TABLE IF EXISTS `$tableName`;\n";
-            // Ajoutez CREATE TABLE avec la structure
             $sqlData .= "$createTableSql;\n";
-            // Exécutez la requête SQL pour extraire les données de la table
-            $sql = 'SELECT * FROM `' . $tableName . '`';
-            $result = $db->executeS($sql);
-            if ($result) {
-                // Ajoutez INSERT INTO
-                foreach ($result as $row) {
-                    $sqlData .= "INSERT INTO `$tableName` (";
-                    $escapedKeys = array_map([Db::getInstance(), 'escape'], array_keys($row));
-                    $escapedKeys = array_map(function ($key) {
-                        return "`$key`";
-                    }, $escapedKeys); // Ajout des backticks aux noms de colonnes
-                    $sqlData .= implode(',', $escapedKeys);
-                    $sqlData .= ") VALUES (";
-                    // Échappez et formatez correctement les valeurs
-                    $escapedValues = [];
-                    foreach ($row as $value) {
-                        if (is_null($value)) {
-                            $escapedValues[] = 'NULL';
-                        } elseif (is_numeric($value)) {
-                            $escapedValues[] = (int) $value;
-                        } else {
-                            $escapedValues[] = "'" . pSQL($value) . "'";
-                        }
-                    }
-                    $sqlData .= implode(',', $escapedValues);
-                    $sqlData .= ");\n";
-                }
+            $result = $db->executeS('SELECT * FROM `' . $tableName . '`');
+            foreach ((array) $result as $row) {
+                $columns = array_map(static function ($key) {
+                    return '`' . bqSQL((string) $key) . '`';
+                }, array_keys($row));
+                $values = array_map(static function ($value) {
+                    return $value === null ? 'NULL' : "'" . pSQL((string) $value, true) . "'";
+                }, array_values($row));
+                $sqlData .= 'INSERT INTO `' . $tableName . '` (' . implode(',', $columns) . ') VALUES (' . implode(',', $values) . ");\n";
             }
         }
-        $filePath = _PS_MODULE_DIR_ . 'everblock/dump.sql';
-        if (file_put_contents($filePath, $sqlData)) {
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Exporte la table de configuration dans un fichier SQL.
-     *
-     * @return bool True en cas de succès, sinon False.
-     */
-    public static function exportConfigurationSQL(): bool
-    {
-        $tableName = _DB_PREFIX_ . 'configuration';
-        if (!static::ifTableExists($tableName)) {
+        $filePath = static::getBackupFilePath();
+        $dir = dirname($filePath);
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true)) {
             return false;
         }
-        $db = Db::getInstance();
-        $sqlData = '';
-        $tableName = bqSQL(trim($tableName));
-        $createTableSql = static::getTableStructure($tableName);
-        $sqlData .= "DROP TABLE IF EXISTS `$tableName`;\n";
-        $sqlData .= "$createTableSql;\n";
-        $sql = 'SELECT * FROM `' . $tableName . '`';
-        $result = $db->executeS($sql);
-        if ($result) {
-            foreach ($result as $row) {
-                $sqlData .= "INSERT INTO `$tableName` (";
-                $escapedKeys = array_map([Db::getInstance(), 'escape'], array_keys($row));
-                $escapedKeys = array_map(function ($key) {
-                    return "`$key`";
-                }, $escapedKeys);
-                $sqlData .= implode(',', $escapedKeys);
-                $sqlData .= ") VALUES (";
-                $escapedValues = [];
-                foreach ($row as $value) {
-                    if (is_null($value)) {
-                        $escapedValues[] = 'NULL';
-                    } elseif (is_numeric($value)) {
-                        $escapedValues[] = (int) $value;
-                    } else {
-                        $escapedValues[] = "'" . pSQL($value) . "'";
-                    }
-                }
-                $sqlData .= implode(',', $escapedValues);
-                $sqlData .= ");\n";
-            }
+        if (file_put_contents($filePath, $sqlData, LOCK_EX) === false) {
+            return false;
         }
-        $filePath = _PS_MODULE_DIR_ . 'everblock/configuration.sql';
-        if (file_put_contents($filePath, $sqlData)) {
-            return true;
-        }
-        return false;
+        @chmod($filePath, 0640);
+        static::removeLegacyBackupFiles();
+
+        return true;
     }
 
     /**
@@ -5303,32 +5355,51 @@ class EverblockTools
 
     /**
      * Teste si le fichier SQL de sauvegarde existe et restaure les tables et données si possible.
+     *
+     * Only statements touching the module's own tables are executed: the file is plain SQL read
+     * from disk, it must not become a way to run arbitrary queries. A dump left in the module
+     * folder by a previous version is still accepted once, then removed.
+     *
      * @return bool
      */
     public static function restoreModuleTablesFromBackup(): bool
     {
-        // Chemin du fichier de sauvegarde
-        $filePath = _PS_MODULE_DIR_ . 'everblock/dump.sql';
-        if (file_exists($filePath)) {
-            try {
-                // Exécute les requêtes SQL du fichier de sauvegarde
-                $sqlContent = Tools::file_get_contents($filePath);
-                $db = Db::getInstance();
-                $queries = preg_split("/;\n/", $sqlContent);
-                foreach ($queries as $query) {
-                    if (!empty($query)) {
-                        $db->execute($query);
-                    }
-                }
-                unlink($filePath);
-                return true;
-            } catch (Exception $e) {
-                // En cas d'erreur, log l'erreur dans PrestaShop Logger
-                PrestaShopLogger::addLog('Error during Ever Block module tables restoration: ' . $e->getMessage(), 3);
+        $filePath = static::getBackupFilePath();
+        if (!is_file($filePath)) {
+            $legacy = _PS_MODULE_DIR_ . 'everblock/dump.sql';
+            if (!is_file($legacy)) {
+                return false;
+            }
+            $filePath = $legacy;
+        }
+        $sqlContent = (string) Tools::file_get_contents($filePath);
+        $queries = array_filter(array_map('trim', preg_split("/;\n/", $sqlContent)));
+        if (empty($queries)) {
+            return false;
+        }
+        $tablePattern = '/^(?:DROP TABLE IF EXISTS|CREATE TABLE|INSERT INTO) `' . preg_quote(_DB_PREFIX_ . 'everblock', '/') . '(?:_[a-z0-9_]+)?`/i';
+        foreach ($queries as $query) {
+            if (!preg_match($tablePattern, $query)) {
+                PrestaShopLogger::addLog('Ever Block restoration aborted: unexpected statement in the backup file.', 3);
+
                 return false;
             }
         }
-        return false;
+        $db = Db::getInstance();
+        try {
+            foreach ($queries as $query) {
+                if (!$db->execute($query)) {
+                    throw new Exception($db->getMsgError());
+                }
+            }
+        } catch (Exception $e) {
+            PrestaShopLogger::addLog('Error during Ever Block module tables restoration: ' . $e->getMessage(), 3);
+
+            return false;
+        }
+        static::removeLegacyBackupFiles();
+
+        return true;
     }
 
     /**

@@ -80,12 +80,13 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
             $key = htmlspecialchars(str_replace('_', ' ', $key));
             if (is_array($value)) {
                 $messageContent .= '<p><strong>' . $key . ':</strong><br>';
-                foreach ($value as $item) {
-                    $messageContent .= '  - ' . htmlspecialchars($item) . '<br>';
-                }
+                // Nested arrays (a[b][c]=x) used to reach htmlspecialchars() and end in a 500.
+                array_walk_recursive($value, function ($item) use (&$messageContent) {
+                    $messageContent .= '  - ' . htmlspecialchars((string) $item) . '<br>';
+                });
                 $messageContent .= '</p>';
             } else {
-                $messageContent .= '<p><strong>' . $key . ':</strong> ' . htmlspecialchars($value) . '</p>';
+                $messageContent .= '<p><strong>' . $key . ':</strong> ' . htmlspecialchars((string) $value) . '</p>';
             }
         }
 

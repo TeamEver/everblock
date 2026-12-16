@@ -84,6 +84,8 @@ final class EverblockContentMcpTools
     )]
     public function pagesList(string $search = '', string $status = 'all', string $lang = ''): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $shopId = $this->shopId();
         $langId = $this->resolveLang($lang);
         $where = ['p.id_shop = ' . $shopId];
@@ -128,6 +130,8 @@ final class EverblockContentMcpTools
     #[PsMcpSchema(properties: ['id' => ['type' => 'integer', 'minimum' => 1]], required: ['id'])]
     public function pageGet(int $id): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         return $this->describePage($this->loadPage($id));
     }
 
@@ -167,6 +171,8 @@ final class EverblockContentMcpTools
         ?int $position = null,
         ?array $groups = null,
     ): array {
+        $this->assertToolPermission(__FUNCTION__);
+
         $data = $this->checkPageSave(...get_defined_vars());
         $savedId = $this->saveHandler()->handle(new SaveAdminItemCommand('pages', $id, $this->shopId(), $data, \Language::getLanguages(false)));
         if ($savedId <= 0) {
@@ -240,6 +246,8 @@ final class EverblockContentMcpTools
     #[PsMcpSchema(properties: ['id' => ['type' => 'integer', 'minimum' => 1]], required: ['id'])]
     public function pageDelete(int $id): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $page = $this->loadPage($id);
         $deleted = $this->deleteHandler()->handle(new DeleteAdminItemCommand('pages', $id, $this->shopId()));
 
@@ -267,6 +275,8 @@ final class EverblockContentMcpTools
     )]
     public function shortcodeGet(string $shortcode): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         return $this->describeShortcode($this->loadShortcode($shortcode));
     }
 
@@ -290,6 +300,8 @@ final class EverblockContentMcpTools
     )]
     public function shortcodeSave(?int $id = null, ?string $shortcode = null, ?array $title = null, ?array $content = null): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $data = $this->checkShortcodeSave($id, $shortcode, $title, $content);
         $savedId = $this->saveHandler()->handle(new SaveAdminItemCommand('shortcodes', $id, $this->shopId(), $data, \Language::getLanguages(false)));
         if ($savedId <= 0) {
@@ -361,6 +373,8 @@ final class EverblockContentMcpTools
     )]
     public function shortcodeDelete(string $shortcode): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $item = $this->loadShortcode($shortcode);
         $deleted = $this->deleteHandler()->handle(new DeleteAdminItemCommand('shortcodes', (int) $item->id, $this->shopId()));
 
@@ -385,6 +399,8 @@ final class EverblockContentMcpTools
     #[PsMcpSchema(properties: ['content' => ['type' => 'string', 'minLength' => 1], 'lang' => ['type' => 'string']], required: ['content'])]
     public function shortcodeRender(string $content, string $lang = ''): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $context = \Context::getContext();
         $previous = $context->language;
         $context->language = new \Language($this->resolveLang($lang, $lang !== ''));
@@ -415,6 +431,8 @@ final class EverblockContentMcpTools
     )]
     public function productContentsGet(string $product): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $info = $this->resolveProduct($product);
         $shopId = $this->shopId();
         $tabs = [];
@@ -459,6 +477,8 @@ final class EverblockContentMcpTools
     )]
     public function productTabSave(string $product, int $slot, ?array $title = null, ?array $content = null): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         [$info, $titles, $contents] = $this->checkProductTabSave($product, $slot, $title, $content);
         $tab = ProductTab::getByIdProductIdTab($info['id'], $this->shopId(), $slot);
         $tab->title = array_replace((array) $tab->title, $titles);
@@ -496,6 +516,8 @@ final class EverblockContentMcpTools
     )]
     public function productFlagSave(string $product, int $slot, ?array $title = null, ?array $content = null): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         [$info, $titles, $contents] = $this->checkProductFlagSave($product, $slot, $title, $content);
         $flag = ProductFlag::getByIdProductIdFlag($info['id'], $this->shopId(), $slot);
         $flag->title = array_replace((array) $flag->title, $titles);
@@ -535,6 +557,8 @@ final class EverblockContentMcpTools
     )]
     public function productModalSave(string $product, ?array $content = null, ?array $buttonLabel = null): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         [$info, $contents, $labels] = $this->checkProductModalSave($product, $content, $buttonLabel);
         $modal = Modal::getByProductId($info['id'], $this->shopId());
         $modal->content = array_replace((array) $modal->content, $contents);
@@ -585,6 +609,8 @@ final class EverblockContentMcpTools
     )]
     public function contentSearch(string $text, ?array $scopes = null, bool $caseSensitive = false): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $matches = $this->findMatches($text, $this->checkScopes($scopes), $caseSensitive, self::MAX_MATCHES);
 
         return [
@@ -626,6 +652,8 @@ final class EverblockContentMcpTools
     )]
     public function contentReplace(string $search, string $replace, ?array $scopes = null, bool $caseSensitive = true, bool $dryRun = true): array
     {
+        $this->assertToolPermission(__FUNCTION__);
+
         $plan = $this->checkContentReplace($search, $replace, $scopes, $caseSensitive, $dryRun);
         $items = array_map(fn (array $m): array => [
             'scope' => $m['scope'],

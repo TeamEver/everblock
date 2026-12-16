@@ -195,7 +195,38 @@ class GithubReleaseChecker
             'tag_name' => $tagName,
             'published_at' => (string) ($payload['published_at'] ?? ''),
             'body' => (string) ($payload['body'] ?? ''),
+            'package' => self::extractPackage($payload['assets'] ?? []),
         ];
+    }
+
+    /**
+     * Release asset built by the CI from config/allowed_files.php (everblock.zip), with the
+     * sha256 digest GitHub publishes for release assets when available.
+     *
+     * @return array{url: string, sha256: string}|null
+     */
+    private static function extractPackage($assets): ?array
+    {
+        if (!is_array($assets)) {
+            return null;
+        }
+        foreach ($assets as $asset) {
+            if (!is_array($asset) || ($asset['name'] ?? '') !== 'everblock.zip') {
+                continue;
+            }
+            $url = (string) ($asset['browser_download_url'] ?? '');
+            if (strpos($url, 'https://github.com/TeamEver/everblock/releases/download/') !== 0) {
+                return null;
+            }
+            $digest = (string) ($asset['digest'] ?? '');
+
+            return [
+                'url' => $url,
+                'sha256' => preg_match('/^sha256:([a-f0-9]{64})$/i', $digest, $m) ? strtolower($m[1]) : '',
+            ];
+        }
+
+        return null;
     }
 
     private function storeCache(array $release): void
@@ -206,6 +237,7 @@ class GithubReleaseChecker
                 'tag_name' => (string) ($release['tag_name'] ?? ''),
                 'published_at' => (string) ($release['published_at'] ?? ''),
                 'body' => (string) ($release['body'] ?? ''),
+                'package' => isset($release['package']) && is_array($release['package']) ? $release['package'] : null,
             ],
         ];
 

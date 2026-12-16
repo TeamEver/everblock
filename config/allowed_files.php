@@ -165,6 +165,7 @@ return [
     'upgrade/upgrade-9.0.4.php',
     'upgrade/upgrade-9.0.5.php',
     'upgrade/upgrade-9.0.8.php',
+    'upgrade/upgrade-9.0.11.php',
     'vendor/.htaccess',
     'vendor/autoload.php',
     'vendor/bin/index.php',

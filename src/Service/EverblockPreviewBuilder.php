@@ -125,7 +125,23 @@ class EverblockPreviewBuilder
             'shop' => $context->shop,
             'customer' => $context->customer,
             'controller' => $context->controller,
+            'cookie' => $this->snapshotCookie($context),
         ];
+    }
+
+    /** Cookie keys the prepare*() methods overwrite: the preview must not change the visitor's session. */
+    private const COOKIE_KEYS = ['id_shop', 'id_shop_group', 'id_lang', 'id_currency'];
+
+    protected function snapshotCookie(Context $context): array
+    {
+        $values = [];
+        if ($context->cookie) {
+            foreach (self::COOKIE_KEYS as $key) {
+                $values[$key] = isset($context->cookie->{$key}) ? $context->cookie->{$key} : null;
+            }
+        }
+
+        return $values;
     }
 
     protected function restoreContext(Context $context, array $snapshot): void
@@ -136,6 +152,16 @@ class EverblockPreviewBuilder
         $context->customer = $snapshot['customer'];
 
         $context->controller = $snapshot['controller'];
+
+        if ($context->cookie && !empty($snapshot['cookie'])) {
+            foreach ($snapshot['cookie'] as $key => $value) {
+                if ($value === null) {
+                    unset($context->cookie->{$key});
+                } else {
+                    $context->cookie->{$key} = $value;
+                }
+            }
+        }
     }
 
     protected function snapshotGlobals(): array
