@@ -48,3 +48,4 @@ views/backup/js/store-locator-1.js
 id_rsa*
 id_dsa*
 *.ppk
+/docs
