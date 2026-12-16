@@ -44,10 +44,10 @@ if (!defined('_PS_VERSION_')) {
 class EverblockCustomerLoginToken
 {
     /** Domain separator of this token family. */
-    const PURPOSE = 'everlogin';
+    public const PURPOSE = 'everlogin';
 
     /** Configuration key holding the module HMAC secret (shop independent). */
-    const CONFIG_SECRET = EverblockSignedToken::CONFIG_SECRET;
+    public const CONFIG_SECRET = EverblockSignedToken::CONFIG_SECRET;
 
     /**
      * Lifetime of a generated link, in seconds. 0 disables expiry entirely.
@@ -66,16 +66,16 @@ class EverblockCustomerLoginToken
      * proxy log or a Referer header opens that customer account for as long as the employee
      * stays active. Putting a positive number back here restores expiry with no other change.
      */
-    const TTL = 0;
+    public const TTL = 0;
 
     /** Tolerance on the expiry upper bound, to absorb clock drift. */
-    const CLOCK_SKEW = 60;
+    public const CLOCK_SKEW = 60;
 
-    const PARAM_CUSTOMER = 'id_ever_customer';
-    const PARAM_EMPLOYEE = 'ever_id_employee';
-    const PARAM_EXPIRES = 'ever_expires';
-    const PARAM_NONCE = 'ever_nonce';
-    const PARAM_TOKEN = 'evertoken';
+    public const PARAM_CUSTOMER = 'id_ever_customer';
+    public const PARAM_EMPLOYEE = 'ever_id_employee';
+    public const PARAM_EXPIRES = 'ever_expires';
+    public const PARAM_NONCE = 'ever_nonce';
+    public const PARAM_TOKEN = 'evertoken';
 
     /**
      * Query parameters of a fresh "log in as customer" link.

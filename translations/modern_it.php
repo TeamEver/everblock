@@ -86,6 +86,3 @@ $_MODULE['<{everblock}prestashop>contact_client_platform'] = 'Piattaforma client
 $_MODULE['<{everblock}prestashop>contact_upload_size'] = 'Il file caricato supera la dimensione consentita.';
 $_MODULE['<{everblock}prestashop>contact_upload_type'] = 'Il tipo di file caricato non è consentito.';
 $_MODULE['<{everblock}prestashop>contact_new_form'] = 'Nuovo modulo inviato';
-
-
-

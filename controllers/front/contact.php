@@ -31,7 +31,7 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
      * Fallback whitelist, identical to the values written at installation. Used when the shop
      * configuration is empty so the check can never end up disabled.
      */
-    const DEFAULT_ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
+    public const DEFAULT_ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
 
     public function initContent()
     {

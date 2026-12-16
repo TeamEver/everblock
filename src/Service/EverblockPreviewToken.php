@@ -41,21 +41,21 @@ if (!defined('_PS_VERSION_')) {
 final class EverblockPreviewToken
 {
     /** Domain separator: a preview token can never be replayed as an everlogin token. */
-    const PURPOSE = 'preview';
+    public const PURPOSE = 'preview';
 
     /**
      * Lifetime, in seconds. Short on purpose: the link is minted when the employee clicks, by a
      * back office route that PrestaShop itself has authenticated.
      */
-    const TTL = 120;
+    public const TTL = 120;
 
-    const PARAM_BLOCK = 'id_everblock';
-    const PARAM_SHOP = 'id_shop';
-    const PARAM_LANG = 'id_lang';
-    const PARAM_EMPLOYEE = 'ever_id_employee';
-    const PARAM_EXPIRES = 'ever_expires';
-    const PARAM_NONCE = 'ever_nonce';
-    const PARAM_TOKEN = 'token';
+    public const PARAM_BLOCK = 'id_everblock';
+    public const PARAM_SHOP = 'id_shop';
+    public const PARAM_LANG = 'id_lang';
+    public const PARAM_EMPLOYEE = 'ever_id_employee';
+    public const PARAM_EXPIRES = 'ever_expires';
+    public const PARAM_NONCE = 'ever_nonce';
+    public const PARAM_TOKEN = 'token';
 
     /**
      * Query parameters of a fresh preview link.

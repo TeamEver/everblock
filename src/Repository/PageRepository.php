@@ -48,8 +48,7 @@ final class PageRepository extends AbstractEverblockRepository
         int $page = 1,
         ?int $perPage = null,
         ?int $fallbackLangId = null
-    ): array
-    {
+    ): array {
         $where = 'p.id_shop = :shopId';
         if ($onlyActive) {
             $where .= ' AND p.active = 1';

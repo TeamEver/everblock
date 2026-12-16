@@ -30,12 +30,12 @@ class EverblockEverloginModuleFrontController extends ModuleFrontController
     /**
      * Back office tabs from which "log in as this customer" is offered.
      */
-    const ALLOWED_TABS = ['AdminCustomers', 'AdminOrders'];
+    public const ALLOWED_TABS = ['AdminCustomers', 'AdminOrders'];
 
     /**
      * PrestaShop's default front-office cookie lifetime: 480 hours (20 days).
      */
-    const DEFAULT_FRONT_COOKIE_LIFETIME_HOURS = 480;
+    public const DEFAULT_FRONT_COOKIE_LIFETIME_HOURS = 480;
 
     public function initContent()
     {

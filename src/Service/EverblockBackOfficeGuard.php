@@ -61,10 +61,10 @@ if (!defined('_PS_VERSION_')) {
  */
 class EverblockBackOfficeGuard
 {
-    const ROLE_PREFIX = 'ROLE_MOD_TAB_';
+    public const ROLE_PREFIX = 'ROLE_MOD_TAB_';
 
     /** Prefix of every PrestaShop cookie name. */
-    const COOKIE_NAME_PREFIX = 'PrestaShop-';
+    public const COOKIE_NAME_PREFIX = 'PrestaShop-';
 
     /** @var array<string, string>|null Decoded content of the back office cookie */
     private static $adminCookieContent;

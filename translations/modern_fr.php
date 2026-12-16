@@ -86,6 +86,3 @@ $_MODULE['<{everblock}prestashop>contact_client_platform'] = 'Plateforme client 
 $_MODULE['<{everblock}prestashop>contact_upload_size'] = 'Le fichier envoye depasse la taille autorisee.';
 $_MODULE['<{everblock}prestashop>contact_upload_type'] = 'Le type du fichier envoye n\'est pas autorise.';
 $_MODULE['<{everblock}prestashop>contact_new_form'] = 'Nouveau formulaire soumis';
-
-
-

@@ -31,7 +31,7 @@ class EverblockPreviewModuleFrontController extends ModuleFrontController
     /**
      * Back office tab used as the ACL reference for the block preview.
      */
-    const PREVIEW_TAB = 'AdminEverBlock';
+    public const PREVIEW_TAB = 'AdminEverBlock';
 
     /** @var EverBlockClass|null */
     protected $block;

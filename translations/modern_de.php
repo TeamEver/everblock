@@ -86,8 +86,3 @@ $_MODULE['<{everblock}prestashop>contact_client_platform'] = 'Kundenplattform:';
 $_MODULE['<{everblock}prestashop>contact_upload_size'] = 'Die hochgeladene Datei überschreitet die zulässige Größe.';
 $_MODULE['<{everblock}prestashop>contact_upload_type'] = 'Der hochgeladene Dateityp ist nicht erlaubt.';
 $_MODULE['<{everblock}prestashop>contact_new_form'] = 'Neues Formular eingereicht';
-
-
-
-
-

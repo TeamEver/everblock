@@ -86,8 +86,3 @@ $_MODULE['<{everblock}prestashop>contact_client_platform'] = 'Plataforma del cli
 $_MODULE['<{everblock}prestashop>contact_upload_size'] = 'El archivo subido supera el tamaño permitido.';
 $_MODULE['<{everblock}prestashop>contact_upload_type'] = 'El tipo de archivo subido no está permitido.';
 $_MODULE['<{everblock}prestashop>contact_new_form'] = 'Nuevo formulario enviado';
-
-
-
-
-

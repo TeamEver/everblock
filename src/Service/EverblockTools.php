@@ -57,6 +57,7 @@ use StockAvailable;
 use Store;
 use Tools;
 use Validate;
+
 if (!defined('_PS_VERSION_')) {
     exit;
 }
@@ -3702,7 +3703,7 @@ class EverblockTools
             $templatePath = static::getTemplatePath('hook/store.tpl', $module);
             $replacement = $context->smarty->fetch($templatePath);
             $txt = preg_replace_callback(
-                '/\[everstore\s+' . preg_quote($match) . '\]/i',
+                '/\[everstore\s+' . preg_quote($match, '/') . '\]/i',
                 function () use ($replacement) {
                     return $replacement;
                 },

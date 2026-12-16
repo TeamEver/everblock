@@ -2978,8 +2978,8 @@ class Everblock extends Module
     }
 
     /** Failed maintenance password attempts allowed per IP and per window. */
-    const MAINTENANCE_MAX_ATTEMPTS = 5;
-    const MAINTENANCE_ATTEMPT_WINDOW = 900;
+    public const MAINTENANCE_MAX_ATTEMPTS = 5;
+    public const MAINTENANCE_ATTEMPT_WINDOW = 900;
 
     /**
      * Grants maintenance access to the visitor IP when the password matches.

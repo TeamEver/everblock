@@ -44,10 +44,10 @@ final class EverblockSignedToken
      * Server secret. The configuration key name is historical (it was introduced for the
      * everlogin feature) and is kept as is so existing values stay valid.
      */
-    const CONFIG_SECRET = 'EVERBLOCK_EVERLOGIN_SECRET';
+    public const CONFIG_SECRET = 'EVERBLOCK_EVERLOGIN_SECRET';
 
     /** Tolerance on the expiry upper bound, to absorb clock drift. */
-    const CLOCK_SKEW = 60;
+    public const CLOCK_SKEW = 60;
 
     /**
      * Signs an explicit payload.
