@@ -22,6 +22,71 @@ if (!defined('_PS_VERSION_')) {
     exit;
 }
 
+/**
+ * CREATE TABLE de l'historique des versions (blocs, et plus tard d'autres entités).
+ * Partagé avec upgrade/upgrade-9.1.0.php ; sans effet de bord à l'inclusion.
+ */
+if (!function_exists('everblock_revision_table_sql')) {
+    function everblock_revision_table_sql(): string
+    {
+        return 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_revision` (
+        `id_everblock_revision` int(10) unsigned NOT NULL auto_increment,
+        `entity_type` varchar(32) NOT NULL,
+        `entity_id` int(10) unsigned NOT NULL,
+        `id_shop` int(10) unsigned NOT NULL,
+        `status` varchar(16) NOT NULL,
+        `source` varchar(16) NOT NULL,
+        `id_employee` int(10) unsigned DEFAULT NULL,
+        `employee_name` varchar(128) DEFAULT NULL,
+        `summary` varchar(255) DEFAULT NULL,
+        `data` longtext NOT NULL,
+        `data_version` smallint(5) unsigned NOT NULL DEFAULT 1,
+        `date_add` datetime NOT NULL,
+        PRIMARY KEY (`id_everblock_revision`),
+        KEY `entity_history` (`entity_type`, `entity_id`, `id_shop`, `date_add`),
+        KEY `status` (`status`)
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
+    }
+}
+
+/**
+ * CREATE TABLE des envois de formulaires conserves (9.2.0). Partage avec upgrade/upgrade-9.2.0.php.
+ */
+if (!function_exists('everblock_form_submission_table_sql')) {
+    function everblock_form_submission_table_sql(): string
+    {
+        return 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_form_submission` (
+        `id_everblock_form_submission` int(10) unsigned NOT NULL auto_increment,
+        `form_name` varchar(64) NOT NULL,
+        `id_shop` int(10) unsigned NOT NULL,
+        `id_lang` int(10) unsigned NOT NULL,
+        `page_url` varchar(512) DEFAULT NULL,
+        `data` longtext NOT NULL,
+        `consent` text DEFAULT NULL,
+        `mail_sent` tinyint(1) unsigned NOT NULL DEFAULT 0,
+        `date_add` datetime NOT NULL,
+        PRIMARY KEY (`id_everblock_form_submission`),
+        KEY `shop_form_date` (`id_shop`, `form_name`, `date_add`),
+        KEY `date_add` (`date_add`)
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
+    }
+}
+
+/**
+ * CREATE TABLE du compteur anti-spam par IP (empreinte SHA-256, jamais l'IP).
+ */
+if (!function_exists('everblock_form_throttle_table_sql')) {
+    function everblock_form_throttle_table_sql(): string
+    {
+        return 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_form_throttle` (
+        `ip_hash` char(64) NOT NULL,
+        `hits` int(10) unsigned NOT NULL DEFAULT 0,
+        `window_start` int(10) unsigned NOT NULL DEFAULT 0,
+        PRIMARY KEY (`ip_hash`)
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
+    }
+}
+
 $sql = [];
 
 $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock` (
@@ -157,5 +222,9 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'everblock_page_lang` (
         `content` text DEFAULT NULL,
         PRIMARY KEY (`id_everblock_page`, `id_lang`)
     ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;';
+
+$sql[] = everblock_revision_table_sql();
+$sql[] = everblock_form_submission_table_sql();
+$sql[] = everblock_form_throttle_table_sql();
 
 return $sql;

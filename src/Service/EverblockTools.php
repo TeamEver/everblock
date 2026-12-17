@@ -34,6 +34,12 @@ use Db;
 use DbQuery;
 use DirectoryIterator;
 use Everblock;
+use Doctrine\DBAL\Connection;
+use Everblock\Tools\ContactForm\ConsentCapture;
+use Everblock\Tools\ContactForm\FormIdentity;
+use Everblock\Tools\ContactForm\SpamGuard;
+use Everblock\Tools\ContactForm\SubmissionRepository;
+use Everblock\Tools\Repository\RepositoryProvider;
 use EverblockClass;
 use EverblockShortcode;
 use Exception;
@@ -64,6 +70,18 @@ if (!defined('_PS_VERSION_')) {
 
 class EverblockTools
 {
+    /** Contact form settings (9.2.0) and the value used when they are missing. */
+    public const FORM_SETTING_DEFAULTS = [
+        'EVERBLOCK_FORM_STORE' => 0,
+        'EVERBLOCK_FORM_RETENTION_DAYS' => 90,
+        'EVERBLOCK_FORM_HONEYPOT' => 1,
+        'EVERBLOCK_FORM_MIN_DELAY' => 0,
+        'EVERBLOCK_FORM_MIN_DELAY_SECONDS' => 3,
+        'EVERBLOCK_FORM_RATE_LIMIT' => 0,
+        'EVERBLOCK_FORM_RATE_LIMIT_MAX' => 5,
+        'EVERBLOCK_FORM_RATE_LIMIT_WINDOW' => 600,
+    ];
+
     /**
      * Upper bound for any product count a shortcode can request. Shortcodes are also rendered on
      * the whole page output (hookActionOutputHTMLBefore), so their attributes can come from text a
@@ -224,7 +242,7 @@ class EverblockTools
             '[shop_logo]' => ['method' => 'getShopLogoShortcode', 'args' => ['context']],
             '[newsletter_form]' => ['method' => 'getNewsletterFormShortcode', 'args' => ['context', 'module']],
             '[nativecontact]' => ['method' => 'getNativeContactShortcode', 'args' => ['context', 'module']],
-            '[evercontactform_open]' => ['method' => 'getFormShortcode', 'args' => ['context', 'module']],
+            '[evercontactform_open' => ['method' => 'getFormShortcode', 'args' => ['context', 'module']],
             '[everorderform_open]' => ['method' => 'getOrderFormShortcode', 'args' => ['context', 'module']],
             '[random_product' => ['method' => 'getRandomProductsShortcode', 'args' => ['context', 'module']],
             '[accessories' => ['method' => 'getAccessoriesShortcode', 'args' => ['context', 'module']],
@@ -2465,6 +2483,53 @@ class EverblockTools
     }
 
     /**
+     * Contact form being rendered by getFormShortcode(): name and key => label map of its fields.
+     *
+     * @var array{name: string, labels: array<string, string>, consent: array{label: string, required: bool, source: string}|null, names?: array<string, bool>}|null
+     */
+    protected static $currentContactForm = null;
+
+    /**
+     * HTML name of a field of the contact form being rendered. PHP keeps a single value per posted
+     * name, so a repeated unkeyed label is posted as "<label> 2", "<label> 3"... (the visible label
+     * and placeholder are unchanged); the first occurrence keeps its name.
+     */
+    protected static function uniqueInputName(?string $fieldKey, string $rawLabel, string $inputName): string
+    {
+        // PHP turns spaces and dots of a posted name into underscores: compare names as PHP sees them.
+        $posted = static function (string $name): string {
+            return (string) preg_replace('/[ .]/', '_', $name);
+        };
+        $used = &static::$currentContactForm['names'];
+        if ($fieldKey !== null || trim($rawLabel) === '') {
+            $used[$posted($inputName)] = true;
+
+            return $inputName;
+        }
+        if (!isset($used[$posted($rawLabel)])) {
+            $used[$posted($rawLabel)] = true;
+
+            return $inputName;
+        }
+        for ($n = 2;; ++$n) {
+            $candidate = $rawLabel . ' ' . $n;
+            if (!isset($used[$posted($candidate)])) {
+                $used[$posted($candidate)] = true;
+
+                return htmlspecialchars($candidate, ENT_QUOTES);
+            }
+        }
+    }
+
+    /**
+     * psgdpr (Official GDPR Compliance) installed and enabled: it can render the consent checkbox.
+     */
+    protected static function isPsgdprAvailable(): bool
+    {
+        return Module::isInstalled('psgdpr') && Module::isEnabled('psgdpr');
+    }
+
+    /**
      * Gère le shortcode associé à `generateFormFromShortcode`.
      *
      * @example $html = EverblockTools::generateFormFromShortcode('[evercontactform_open]', $context, $module, 'contact');
@@ -2498,6 +2563,54 @@ class EverblockTools
             'unique' => $uid,
             'id' => 'everfield_' . $uid,
         ];
+
+        // Stable key (contact forms only): used as HTML name instead of the label. Invalid, reserved
+        // or already used by an earlier field of the same form -> ignored, the label stays the name.
+        $fieldKey = null;
+        if (static::$currentContactForm !== null && isset($attributes['key']) && in_array($field['type'], FormIdentity::KEYABLE_TYPES, true)) {
+            $candidate = FormIdentity::normalizeKey((string) $attributes['key']);
+            if ($candidate !== null && !isset(static::$currentContactForm['labels'][$candidate])) {
+                $fieldKey = $candidate;
+                static::$currentContactForm['labels'][$candidate] = $rawLabel;
+            }
+        }
+        $field['key'] = $fieldKey;
+        $field['input_name'] = $fieldKey ?? $field['label'];
+        if (static::$currentContactForm !== null && in_array($field['type'], FormIdentity::KEYABLE_TYPES, true)) {
+            $field['input_name'] = static::uniqueInputName($fieldKey, $rawLabel, $field['input_name']);
+        }
+
+        if ($field['type'] === 'consent') {
+            // One consent field per form: it is declared (signed) in the form identity.
+            if (static::$currentContactForm !== null && static::$currentContactForm['consent'] !== null) {
+                return '';
+            }
+            // An unquoted last attribute (`required=true]`) keeps the closing bracket in the generic
+            // parsing above; for a consent it would silently turn a required box into an optional one.
+            $field['required'] = strtolower(rtrim((string) ($attributes['required'] ?? ''), ']')) === 'true';
+            $consentMode = ConsentCapture::MODE_OWN;
+            $consentHtml = '';
+            if (ConsentCapture::mode($rawLabel, static::isPsgdprAvailable()) === ConsentCapture::MODE_PSGDPR) {
+                // psgdpr renders its own checkbox and text; nothing from it means no usable checkbox.
+                $consentHtml = trim((string) Hook::exec('displayGDPRConsent', ['id_module' => (int) $module->id]));
+                if ($consentHtml !== '') {
+                    $consentMode = ConsentCapture::MODE_PSGDPR;
+                }
+            }
+            if ($consentMode === ConsentCapture::MODE_OWN && trim($rawLabel) === '') {
+                $rawLabel = $module->l('I agree to the processing of my personal data.', 'EverblockTools');
+                $field['raw_label'] = $rawLabel;
+                $field['label'] = htmlspecialchars($rawLabel, ENT_QUOTES);
+            }
+            $field['consent_mode'] = $consentMode;
+            $field['consent_html'] = $consentHtml;
+            $field['consent_link'] = ConsentCapture::safeLink(isset($attributes['link']) ? rtrim((string) $attributes['link'], ']') : null);
+            if (static::$currentContactForm !== null) {
+                static::$currentContactForm['consent'] = $consentMode === ConsentCapture::MODE_PSGDPR
+                    ? ['label' => '', 'required' => false, 'source' => 'psgdpr']
+                    : ['label' => $rawLabel, 'required' => $field['required'], 'source' => 'everblock'];
+            }
+        }
 
         if ($field['type'] === 'sento') {
             $emailCandidates = array_filter(array_map('trim', explode(',', (string) $rawLabel)));
@@ -2535,29 +2648,45 @@ class EverblockTools
      */
     public static function getFormShortcode(string $txt, Context $context, Everblock $module): string
     {
-        // Remplace [evercontactform_open] par le formulaire ouvrant
-        $txt = str_replace(
-            '[evercontactform_open]',
-            '<div class="container"><form method="POST" enctype="multipart/form-data" class="evercontactform" action="#">',
-            $txt
-        );
-
-        // Remplace chaque [evercontactform_close] par les champs des modules anti-spam (hook
-        // displayEverblockContactForm, ex. QCD Security : honeypot, jeton signé, Turnstile),
-        // l'input token et la fermeture du form. Le hook est appelé pour chaque formulaire.
+        // Un seul passage dans l'ordre du document : ouverture, champs et fermeture sont traités
+        // tels qu'ils apparaissent, ce qui permet de collecter, pour chaque formulaire, la carte
+        // clé => libellé de ses champs et de l'émettre (signée) à sa fermeture.
         $token = Tools::getToken();
-        $parts = explode('[evercontactform_close]', $txt);
-        $txt = array_shift($parts);
-        foreach ($parts as $part) {
-            $protection = (string) Hook::exec('displayEverblockContactForm', ['id_module' => (int) $module->id]);
-            $txt .= $protection . '<input type="hidden" name="token" value="' . $token . '"></form></div>' . $part;
-        }
+        $pattern = '/\[evercontactform_open(?:\s[^\]]*)?\]|\[evercontactform_close\]|\[evercontact\s[^\]]+\]/';
+        $result = preg_replace_callback($pattern, function ($matches) use ($context, $module, $token) {
+            $tag = $matches[0];
+            if (strpos($tag, '[evercontactform_open') === 0) {
+                $attrs = static::parseShortcodeAttrs((string) substr($tag, strlen('[evercontactform_open'), -1));
+                static::$currentContactForm = [
+                    'name' => FormIdentity::normalizeName(isset($attrs['name']) && is_string($attrs['name']) ? $attrs['name'] : null),
+                    'labels' => [],
+                    'consent' => null,
+                    'names' => [],
+                ];
 
-        // Recherche et remplace tous les shortcodes [evercontact ...]
-        $pattern = '/\[evercontact\s[^\]]+\]/';
-        $result = preg_replace_callback($pattern, function ($matches) use ($context, $module) {
-            return static::generateFormFromShortcode($matches[0], $context, $module);
+                return '<div class="container"><form method="POST" enctype="multipart/form-data" class="evercontactform" action="#">';
+            }
+            if ($tag === '[evercontactform_close]') {
+                // Champs des modules anti-spam (hook displayEverblockContactForm, ex. QCD Security :
+                // honeypot, jeton signé, Turnstile), identité signée, input token et fermeture du form.
+                // Le hook est appelé pour chaque formulaire.
+                // État lu et réinitialisé avant le hook : un hook qui rend un autre formulaire ne
+                // doit pas écraser celui-ci.
+                $form = static::$currentContactForm ?? ['name' => FormIdentity::DEFAULT_NAME, 'labels' => [], 'consent' => null];
+                static::$currentContactForm = null;
+                // Anti-spam intégré (champ piège, horodatage signé) avant la sortie du hook, qui reste appelé comme avant.
+                $builtInProtection = SpamGuard::renderFields();
+                $protection = $builtInProtection . (string) Hook::exec('displayEverblockContactForm', ['id_module' => (int) $module->id]);
+                $identity = FormIdentity::signForm($form['name'], $form['labels'], (int) $context->shop->id, $form['consent']);
+
+                return $protection
+                    . '<input type="hidden" name="everform" value="' . htmlspecialchars($identity, ENT_QUOTES) . '">'
+                    . '<input type="hidden" name="token" value="' . $token . '"></form></div>';
+            }
+
+            return static::generateFormFromShortcode($tag, $context, $module);
         }, $txt);
+        static::$currentContactForm = null;
 
         return $result;
     }
@@ -3973,11 +4102,26 @@ class EverblockTools
             return ['postErrors' => ['Missing search or replace string'], 'querySuccess' => []];
         }
 
+        $recorder = null;
+        $touchedBlockIds = [];
+
+        try {
+            // Ecriture en SQL direct : version "avant" de chaque bloc concerne, puis version "apres".
+            $recorder = RepositoryProvider::get('everblock.repository.block')->revisionRecorder();
+            $touchedBlockIds = $recorder->recordBlocksMatching($oldUrl, $id_shop, 'replace');
+        } catch (\Throwable $e) {
+            return ['postErrors' => [$e->getMessage()], 'querySuccess' => []];
+        }
+
         try {
             $db = \Db::getInstance();
             $tables = $db->executeS('SHOW TABLES');
             foreach ($tables as $tableRow) {
                 $table = reset($tableRow);
+                // L'historique des versions est immuable : jamais reecrit par un rechercher-remplacer.
+                if ($table === _DB_PREFIX_ . 'everblock_revision') {
+                    continue;
+                }
                 $columns = $db->executeS('SHOW COLUMNS FROM ' . bqSQL($table));
                 foreach ($columns as $column) {
                     $field = $column['Field'];
@@ -3998,6 +4142,14 @@ class EverblockTools
                 }
             }
         } catch (\Exception $e) {
+            $postErrors[] = $e->getMessage();
+        }
+
+        try {
+            foreach ($touchedBlockIds as $blockId) {
+                $recorder->recordBlock($blockId, 'published', 'replace');
+            }
+        } catch (\Throwable $e) {
             $postErrors[] = $e->getMessage();
         }
 
@@ -4905,6 +5057,8 @@ class EverblockTools
         if ($missingTableDetected) {
             include _PS_MODULE_DIR_ . 'everblock/sql/install.php';
         }
+        static::ensureRevisionStorage();
+        static::ensureFormStorage();
         // Ajoute les colonnes manquantes à la table ps_everblock
         $columnsToAdd = [
             'only_home' => 'int(10) unsigned DEFAULT NULL',
@@ -5254,8 +5408,93 @@ class EverblockTools
     }
 
     /**
+     * Table et reglages de l'historique des versions (9.1.0). Les fichiers du module peuvent etre deployes
+     * avant que la mise a jour ne tourne : la verification de la base les cree alors. Idempotent, une valeur
+     * deja saisie est conservee.
+     */
+    public static function ensureRevisionStorage(): bool
+    {
+        if (!function_exists('everblock_revision_table_sql')) {
+            require dirname(__DIR__, 2) . '/sql/install.php';
+        }
+        $db = Db::getInstance();
+        if (!$db->execute(everblock_revision_table_sql())) {
+            PrestaShopLogger::addLog('Unable to create the everblock_revision table: ' . $db->getMsgError(), 3);
+
+            return false;
+        }
+        // Configuration::hasKey n'existe pas en PrestaShop 8.0 : get() renvoie false si la cle est absente.
+        $defaults = [
+            'EVERBLOCK_REVISION_LIMIT' => 50,
+            'EVERBLOCK_REVISION_DELETED_DAYS' => 30,
+        ];
+        foreach ($defaults as $key => $value) {
+            if (Configuration::get($key) === false) {
+                Configuration::updateValue($key, $value);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Tables et reglages des formulaires conserves (9.2.0). Meme principe que ensureRevisionStorage() :
+     * les fichiers peuvent etre deployes avant l'execution de la mise a jour, la verification de la base
+     * cree alors les deux tables et pose les reglages absents. Idempotent, une valeur saisie est conservee.
+     */
+    public static function ensureFormStorage(): bool
+    {
+        if (!function_exists('everblock_form_submission_table_sql')) {
+            require dirname(__DIR__, 2) . '/sql/install.php';
+        }
+        $db = Db::getInstance();
+        foreach (['everblock_form_submission' => everblock_form_submission_table_sql(), 'everblock_form_throttle' => everblock_form_throttle_table_sql()] as $table => $sql) {
+            if (!$db->execute($sql)) {
+                PrestaShopLogger::addLog('Unable to create the ' . $table . ' table: ' . $db->getMsgError(), 3);
+
+                return false;
+            }
+        }
+        // Configuration::hasKey n'existe pas en PrestaShop 8.0 : get() renvoie false si la cle est absente.
+        foreach (static::FORM_SETTING_DEFAULTS as $key => $value) {
+            if (Configuration::get($key) === false) {
+                Configuration::updateValue($key, $value);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Purge des formulaires : envois plus anciens que EVERBLOCK_FORM_RETENTION_DAYS (0 = conservation
+     * illimitee, rien n'est supprime) et fenetres anti-spam terminees. Action cron purgeFormSubmissions.
+     *
+     * @return array{submissions: int, throttle: int}
+     */
+    public static function purgeFormSubmissions(?Connection $connection = null, ?string $prefix = null): array
+    {
+        // Cron/CLI can run before the 9.2.0 upgrade: create the tables and settings first, never throw on a missing table.
+        if (!static::ensureFormStorage()) {
+            return ['submissions' => 0, 'throttle' => 0];
+        }
+        $connection = $connection ?? RepositoryProvider::connection();
+        $prefix = $prefix ?? RepositoryProvider::databasePrefix();
+        $retention = Configuration::get('EVERBLOCK_FORM_RETENTION_DAYS');
+        $days = $retention === false || trim((string) $retention) === ''
+            ? static::FORM_SETTING_DEFAULTS['EVERBLOCK_FORM_RETENTION_DAYS']
+            : (int) $retention;
+
+        return [
+            'submissions' => (new SubmissionRepository($connection, $prefix))->deleteOlderThan($days),
+            'throttle' => (new SpamGuard($connection, $prefix))->purge(time()),
+        ];
+    }
+
+    /**
      * Every table of the module, read from the database rather than from a hand kept list (the
      * previous list had drifted and missed pages, flags and product modals).
+     * The revision history is left out: a restore must never replace it with an older copy, it records
+     * the restored state as a new version instead.
      *
      * @return string[]
      */
@@ -5267,6 +5506,9 @@ class EverblockTools
         $tables = [];
         foreach ((array) $rows as $row) {
             $table = (string) reset($row);
+            if ($table === static::revisionTable()) {
+                continue;
+            }
             if ($table === $prefix || strpos($table, $prefix . '_') === 0) {
                 $tables[] = $table;
             }
@@ -5386,6 +5628,11 @@ class EverblockTools
                 return false;
             }
         }
+        // A backup written by 9.1.0 before this fix may hold the revision table: the current history is kept.
+        $revisionPattern = '/^(?:DROP TABLE IF EXISTS|CREATE TABLE|INSERT INTO) `' . preg_quote(static::revisionTable(), '/') . '`/i';
+        $queries = array_filter($queries, static function (string $query) use ($revisionPattern): bool {
+            return !preg_match($revisionPattern, $query);
+        });
         $db = Db::getInstance();
         try {
             foreach ($queries as $query) {
@@ -5398,9 +5645,35 @@ class EverblockTools
 
             return false;
         }
+        static::recordRestoredBlocks();
         static::removeLegacyBackupFiles();
 
         return true;
+    }
+
+    protected static function revisionTable(): string
+    {
+        return _DB_PREFIX_ . 'everblock_revision';
+    }
+
+    /**
+     * Version `restore` de chaque bloc remis en place par la restauration SQL : l'etat restaure entre dans
+     * l'historique et reste annulable. Les tables sont deja restaurees : un echec est journalise, pas propage.
+     */
+    protected static function recordRestoredBlocks(): void
+    {
+        try {
+            $ids = array_map('intval', array_column(
+                (array) Db::getInstance()->executeS('SELECT DISTINCT id_everblock FROM `' . _DB_PREFIX_ . 'everblock` ORDER BY id_everblock ASC'),
+                'id_everblock'
+            ));
+            $recorder = RepositoryProvider::get('everblock.repository.block')->revisionRecorder();
+            foreach ($ids as $id) {
+                $recorder->recordBlock($id, 'published', 'restore');
+            }
+        } catch (\Throwable $e) {
+            PrestaShopLogger::addLog('Ever Block restoration: block history not recorded: ' . $e->getMessage(), 2);
+        }
     }
 
     /**

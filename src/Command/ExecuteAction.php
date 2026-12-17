@@ -30,6 +30,7 @@ use Db;
 use DbQuery;
 use EverBlockClass;
 use Exception;
+use Everblock\Tools\Entity\Block;
 use Everblock\Tools\Service\ImportFile;
 use Everblock\Tools\Service\EverblockCache;
 use Everblock\Tools\Service\EverblockTools;
@@ -37,6 +38,8 @@ use Language;
 use Module;
 use PrestaShop\PrestaShop\Adapter\LegacyContext as ContextAdapter;
 use Product;
+use Everblock\Tools\Revision\RevisionContext;
+use Everblock\Tools\Revision\RevisionRestorer;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatterStyle;
 use Symfony\Component\Console\Helper\Table;
@@ -120,6 +123,16 @@ class ExecuteAction extends Command
             'description' => 'Fetches the configured WordPress posts.',
             'parameters' => [],
         ],
+        'purgeRevisions' => [
+            'label' => 'Purge deleted block history',
+            'description' => 'Deletes the history of blocks deleted for longer than EVERBLOCK_REVISION_DELETED_DAYS days.',
+            'parameters' => [],
+        ],
+        'purgeFormSubmissions' => [
+            'label' => 'Purge contact form submissions',
+            'description' => 'Deletes the stored form submissions older than EVERBLOCK_FORM_RETENTION_DAYS days (0 = keep forever) and the finished anti-spam windows.',
+            'parameters' => [],
+        ],
         'checkdatabase' => [
             'label' => 'Check module database',
             'description' => 'Installs missing tables and columns, removes obsolete files.',
@@ -164,6 +177,11 @@ class ExecuteAction extends Command
     }
 
     protected function execute(InputInterface $input, OutputInterface $output)
+    {
+        return RevisionContext::run('cli', fn () => $this->runCommand($input, $output));
+    }
+
+    private function runCommand(InputInterface $input, OutputInterface $output)
     {
         if ($input->getOption('list')) {
             $table = new Table($output);
@@ -516,6 +534,24 @@ class ExecuteAction extends Command
         if ($action === 'fetchwordpressposts') {
             EverblockTools::fetchWordpressPosts();
             $output->writeln('<comment>WordPress posts fetched</comment>');
+            return self::SUCCESS;
+        }
+        if ($action === 'purgeRevisions') {
+            $blocks = Block::repository();
+            $restorer = new RevisionRestorer($blocks, $blocks->revisionRecorder()->revisions());
+            $removed = $restorer->purgeExpiredDeleted();
+            $output->writeln(sprintf('<success>%d revision(s) purged</success>', $removed));
+
+            return self::SUCCESS;
+        }
+        if ($action === 'purgeFormSubmissions') {
+            $removed = EverblockTools::purgeFormSubmissions();
+            $output->writeln(sprintf(
+                '<success>%d form submission(s) and %d anti-spam window(s) purged</success>',
+                $removed['submissions'],
+                $removed['throttle']
+            ));
+
             return self::SUCCESS;
         }
         if ($action === 'checkdatabase') {

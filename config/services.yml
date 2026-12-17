@@ -10,6 +10,15 @@ services:
         tags:
             - { name: controller.service_arguments }
 
+    Everblock\Tools\Controller\Admin\EverblockFormController:
+        public: true
+        arguments:
+            $translator: '@translator'
+        tags:
+            - { name: controller.service_arguments }
+
+    Everblock\Tools\ContactForm\SubmissionCsvExporter: ~
+
     Everblock\Tools\Form\BlockType:
         tags: [form.type]
     Everblock\Tools\Form\EverblockConfigurationType:
@@ -42,7 +51,7 @@ services:
 
     Everblock\Tools\Repository\BlockRepository:
         public: true
-        arguments: ['@doctrine.dbal.default_connection', '%database_prefix%']
+        arguments: ['@doctrine.dbal.default_connection', '%database_prefix%', '@Everblock\Tools\Revision\RevisionRecorder']
     everblock.repository.block:
         alias: Everblock\Tools\Repository\BlockRepository
         public: true
@@ -74,6 +83,37 @@ services:
     everblock.repository.hook:
         alias: Everblock\Tools\Repository\HookRepository
         public: true
+
+    Everblock\Tools\ContactForm\SubmissionRepository:
+        public: true
+        arguments: ['@doctrine.dbal.default_connection', '%database_prefix%']
+
+    Everblock\Tools\ContactForm\SubmissionRecorder:
+        public: true
+        arguments: ['@Everblock\Tools\ContactForm\SubmissionRepository']
+
+    Everblock\Tools\Revision\RevisionRepository:
+        public: true
+        arguments: ['@doctrine.dbal.default_connection', '%database_prefix%']
+
+    Everblock\Tools\Revision\RevisionRecorder:
+        public: true
+        arguments: ['@Everblock\Tools\Revision\RevisionRepository']
+
+    Everblock\Tools\Revision\RevisionRestorer:
+        public: true
+        arguments: ['@Everblock\Tools\Repository\BlockRepository', '@Everblock\Tools\Revision\RevisionRepository']
+
+    Everblock\Tools\Revision\RevisionComparator:
+        public: true
+
+    Everblock\Tools\Revision\DraftManager:
+        public: true
+        arguments: ['@Everblock\Tools\Repository\BlockRepository', '@Everblock\Tools\Revision\RevisionRepository']
+
+    Everblock\Tools\Revision\ReusableBlockAuditor:
+        public: true
+        arguments: ['@doctrine.dbal.default_connection', '%database_prefix%', '@Everblock\Tools\Repository\BlockRepository']
 
     Everblock\Tools\Handler\ListAdminItemsHandler:
         tags:

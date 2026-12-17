@@ -831,7 +831,13 @@ class ShortcodeDocumentationProvider
                     [
                         'code' => '[evercontactform_open]',
                         'description' => $translator->trans('Open a custom contact form handled by Ever Block.', [], $domain),
-                        'parameters' => [],
+                        'parameters' => [
+                            [
+                                'name' => 'name',
+                                'description' => $translator->trans('Optional form name (lowercase letters, digits, dash and underscore, 64 characters max, e.g. [evercontactform_open name="quote"]). Without a valid name the form is called "default".', [], $domain),
+                                'required' => false,
+                            ],
+                        ],
                     ],
                     [
                         'code' => '[evercontact type="text" label="Your name" required="true"]',
@@ -860,6 +866,11 @@ class ShortcodeDocumentationProvider
                             [
                                 'name' => 'class / value',
                                 'description' => $translator->trans('Extra CSS classes or a predefined value depending on the field type.', [], $domain),
+                                'required' => false,
+                            ],
+                            [
+                                'name' => 'key',
+                                'description' => $translator->trans('Optional stable field key (lowercase letters, digits and underscore, 64 characters max) used as the posted field name instead of the label. Reserved or repeated keys are ignored.', [], $domain),
                                 'required' => false,
                             ],
                         ],

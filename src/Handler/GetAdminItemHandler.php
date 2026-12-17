@@ -12,6 +12,7 @@ use Everblock\Tools\Repository\BlockRepository;
 use Everblock\Tools\Repository\HookRepository;
 use Everblock\Tools\Repository\PageRepository;
 use Everblock\Tools\Repository\ShortcodeRepository;
+use Everblock\Tools\Revision\BlockSnapshot;
 
 final class GetAdminItemHandler
 {
@@ -44,6 +45,9 @@ final class GetAdminItemHandler
         $block = $query->id ? $this->blockRepository->find($query->id, $query->shopId) : new Block();
         if (!$block instanceof Block) {
             return [];
+        }
+        if ($query->id && $query->draftSnapshot !== null) {
+            BlockSnapshot::applyTo($query->draftSnapshot, $block);
         }
 
         $data = get_object_vars($block);

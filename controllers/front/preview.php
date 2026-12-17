@@ -22,6 +22,10 @@ if (!defined('_PS_VERSION_')) {
     exit;
 }
 
+use Everblock\Tools\Repository\RepositoryProvider;
+use Everblock\Tools\Revision\BlockSnapshot;
+use Everblock\Tools\Revision\RevisionRecorder;
+use Everblock\Tools\Revision\RevisionRepository;
 use Everblock\Tools\Service\EverblockBackOfficeGuard;
 use Everblock\Tools\Service\EverblockPreviewBuilder;
 use Everblock\Tools\Service\EverblockPreviewToken;
@@ -58,7 +62,11 @@ class EverblockPreviewModuleFrontController extends ModuleFrontController
                 throw new Exception('Invalid module instance.');
             }
             $builder = new EverblockPreviewBuilder($this->module, $this->context);
-            $previewData = $builder->buildPreview($this->block, $previewParameters);
+            $previewData = $builder->buildPreview(
+                $this->block,
+                $previewParameters,
+                $this->loadRevisionBlock($this->block)
+            );
         } catch (Throwable $exception) {
             // Throwable, not Exception: rendering a block executes arbitrary module code and
             // Smarty templates, and a PHP Error there used to escape this catch and kill the
@@ -251,12 +259,13 @@ class EverblockPreviewModuleFrontController extends ModuleFrontController
             $employeeId = (int) Tools::getValue(EverblockPreviewToken::PARAM_EMPLOYEE);
             $shopId = (int) Tools::getValue(EverblockPreviewToken::PARAM_SHOP, (int) $this->context->shop->id);
             $languageId = (int) Tools::getValue(EverblockPreviewToken::PARAM_LANG, (int) $this->context->language->id);
+            $revisionId = (int) Tools::getValue(EverblockPreviewToken::PARAM_REVISION);
 
             if ($token !== ''
                 && $employeeId > 0
                 && $expires > 0
                 && EverblockPreviewToken::isFresh($expires)
-                && EverblockPreviewToken::verify($blockId, $shopId, $languageId, $employeeId, $expires, $nonce, $token)
+                && EverblockPreviewToken::verify($blockId, $shopId, $languageId, $employeeId, $expires, $nonce, $token, $revisionId)
             ) {
                 $this->proofEmployeeId = $employeeId;
             }
@@ -324,6 +333,36 @@ class EverblockPreviewModuleFrontController extends ModuleFrontController
         }
 
         return $block;
+    }
+
+    /**
+     * Block in the state of the signed revision (or draft), built on the live row without writing
+     * anything. Null for an ordinary preview of the published block.
+     *
+     * The revision id is part of the signature, but the revision itself is checked again against
+     * the signed block and shop: a revision of another block or another shop is refused exactly
+     * like an invalid token.
+     */
+    protected function loadRevisionBlock(EverBlockClass $live): ?EverBlockClass
+    {
+        $revisionId = (int) Tools::getValue(EverblockPreviewToken::PARAM_REVISION);
+        if ($revisionId <= 0) {
+            return null;
+        }
+
+        $shopId = (int) Tools::getValue('id_shop', (int) $this->context->shop->id);
+        $repository = new RevisionRepository(RepositoryProvider::connection(), RepositoryProvider::databasePrefix());
+        $revision = $repository->find($revisionId);
+
+        if ($revision === null
+            || $revision['entity_type'] !== RevisionRecorder::ENTITY_BLOCK
+            || (int) $revision['entity_id'] !== (int) Tools::getValue(EverblockPreviewToken::PARAM_BLOCK)
+            || (int) $revision['id_shop'] !== $shopId
+        ) {
+            throw $this->accessDenied($this->translate('Invalid preview token.'));
+        }
+
+        return BlockSnapshot::applyRevisionTo($revision, clone $live);
     }
 
     protected function collectPreviewParameters(): array

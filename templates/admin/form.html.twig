@@ -23,12 +23,63 @@
             {{ 'Preview'|trans({}, 'Modules.Everblock.Admin') }}
           </button>
         {% endif %}
+        {% if section == 'blocks' and id %}
+          <a class="btn btn-outline-secondary mr-2" href="{{ path('admin_everblock_block_history', {id: id}) }}">
+            <i class="material-icons">history</i>
+            {{ 'History'|trans({}, 'Modules.Everblock.Admin') }}
+          </a>
+        {% endif %}
         <a class="btn btn-outline-secondary" href="{{ path(config.route) }}">
           <i class="material-icons">arrow_back</i>
           {{ 'Back to list'|trans({}, 'Admin.Actions') }}
         </a>
       </div>
     </div>
+
+    {% if section == 'blocks' and id and draft %}
+      <div class="alert alert-info everblock-bo-draft-banner" role="status">
+        <p class="alert-text mb-2">
+          <strong>{{ 'This block has a draft.'|trans({}, 'Modules.Everblock.Admin') }}</strong>
+          {{ 'Saved by %author% on %date%. The published block has not changed.'|trans({'%author%': draft.employee_name|default('-'), '%date%': draft.date_add}, 'Modules.Everblock.Admin') }}
+        </p>
+        {% if draft_conflict %}
+          <p class="mb-2 text-warning">
+            <i class="material-icons">warning</i>
+            {{ 'The published block changed since this draft was created.'|trans({}, 'Modules.Everblock.Admin') }}
+            {% if live_revision_id %}
+              <a href="{{ path('admin_everblock_block_revision', {id: id, revisionId: draft.id_everblock_revision, compare: live_revision_id}) }}">
+                {{ 'Compare the draft with the published version'|trans({}, 'Modules.Everblock.Admin') }}
+              </a>
+            {% endif %}
+          </p>
+        {% endif %}
+        <div class="d-flex flex-wrap">
+          <a class="btn btn-sm btn-outline-secondary mr-2" href="{{ path('admin_everblock_block_preview', {id: id, revision: draft.id_everblock_revision}) }}" target="_blank" rel="noopener">
+            <i class="material-icons">visibility</i>
+            {{ 'Preview the draft'|trans({}, 'Modules.Everblock.Admin') }}
+          </a>
+          {% if not draft_open %}
+            <a class="btn btn-sm btn-outline-primary mr-2" href="{{ path('admin_everblock_blocks_edit', {id: id, draft: 1}) }}">
+              <i class="material-icons">edit_note</i>
+              {{ 'Open the draft'|trans({}, 'Modules.Everblock.Admin') }}
+            </a>
+          {% endif %}
+          <form class="d-inline mr-2" method="post" action="{{ path('admin_everblock_block_draft_publish', {id: id}) }}"{% if not draft_conflict %} onsubmit="return confirm('{{ 'Publish this draft?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');"{% endif %}>
+            {% if draft_conflict %}<input type="hidden" name="force" value="1">{% endif %}
+            <button class="btn btn-sm btn-primary" type="submit"{% if draft_conflict %} onclick="return confirm('{{ 'Publish anyway and overwrite the changes made since this draft was created?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');"{% endif %}>
+              <i class="material-icons">publish</i>
+              {{ draft_conflict ? 'Publish anyway'|trans({}, 'Modules.Everblock.Admin') : 'Publish the draft'|trans({}, 'Modules.Everblock.Admin') }}
+            </button>
+          </form>
+          <form class="d-inline" method="post" action="{{ path('admin_everblock_block_draft_discard', {id: id}) }}" onsubmit="return confirm('{{ 'Delete this draft?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');">
+            <button class="btn btn-sm btn-outline-danger" type="submit">
+              <i class="material-icons">delete</i>
+              {{ 'Delete the draft'|trans({}, 'Modules.Everblock.Admin') }}
+            </button>
+          </form>
+        </div>
+      </div>
+    {% endif %}
 
     {{ form_start(form, {attr: {class: 'everblock-bo-symfony-form'}}) }}
       {% if section == 'blocks' %}
@@ -163,6 +214,12 @@
             <i class="material-icons">save_as</i>
             {{ 'Save and stay'|trans({}, 'Admin.Actions') }}
           </button>
+          {% if section == 'blocks' and id %}
+            <button class="btn btn-outline-info" type="submit" name="save_as_draft" value="1" title="{{ 'Stores your changes as a draft. The published block does not change.'|trans({}, 'Modules.Everblock.Admin') }}">
+              <i class="material-icons">drafts</i>
+              {{ 'Save as draft'|trans({}, 'Modules.Everblock.Admin') }}
+            </button>
+          {% endif %}
           <button class="btn btn-primary" type="submit">
             <i class="material-icons">save</i>
             {{ 'Save'|trans({}, 'Admin.Actions') }}

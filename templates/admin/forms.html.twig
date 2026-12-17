@@ -1,0 +1,77 @@
+{% extends '@PrestaShop/Admin/layout.html.twig' %}
+
+{% block content %}
+  {% include '@Modules/everblock/templates/admin/_nav.html.twig' with {section: section, sections: sections, config: config} %}
+
+  <div class="everblock-bo-page-head">
+    <div>
+      <p class="everblock-bo-kicker">{{ 'Manage'|trans({}, 'Modules.Everblock.Admin') }}</p>
+      <h2 class="everblock-bo-title">{{ 'Forms'|trans({}, 'Modules.Everblock.Admin') }}</h2>
+      <p class="everblock-bo-description mb-0">
+        {% if retention_days > 0 %}
+          {{ 'Submissions are kept for %days% days.'|trans({'%days%': retention_days}, 'Modules.Everblock.Admin') }}
+        {% else %}
+          {{ 'Submissions are kept without time limit.'|trans({}, 'Modules.Everblock.Admin') }}
+        {% endif %}
+      </p>
+    </div>
+  </div>
+
+  {% if not store_enabled %}
+    <div class="alert alert-warning" role="alert">
+      <p class="alert-text mb-0">
+        {{ 'Submissions are not stored: storing is disabled.'|trans({}, 'Modules.Everblock.Admin') }}
+        <a href="{{ path('admin_everblock_configuration') }}">{{ 'Open the configuration'|trans({}, 'Modules.Everblock.Admin') }}</a>
+      </p>
+    </div>
+  {% endif %}
+
+  <div class="card everblock-bo-list-card">
+    <div class="table-responsive">
+      <table class="table table-striped table-hover mb-0 everblock-bo-list-table">
+        <thead>
+          <tr>
+            <th>{{ 'Form'|trans({}, 'Modules.Everblock.Admin') }}</th>
+            <th>{{ 'Submissions'|trans({}, 'Modules.Everblock.Admin') }}</th>
+            <th>{{ 'Last submission'|trans({}, 'Modules.Everblock.Admin') }}</th>
+            <th>{{ 'Email not sent'|trans({}, 'Modules.Everblock.Admin') }}</th>
+            <th class="text-right">{{ 'Actions'|trans({}, 'Admin.Global') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for form in forms %}
+            <tr>
+              <td>{{ form.form_name }}</td>
+              <td>{{ form.total }}</td>
+              <td>{{ form.last_date }}</td>
+              <td>{{ form.unsent }}</td>
+              <td class="everblock-bo-row-actions text-right">
+                <a class="btn btn-sm btn-outline-primary" href="{{ path('admin_everblock_form_submissions', {formName: form.form_name}) }}">
+                  <i class="material-icons">visibility</i>
+                  {{ 'View'|trans({}, 'Admin.Actions') }}
+                </a>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="text-center text-muted">{{ 'No submission stored.'|trans({}, 'Modules.Everblock.Admin') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mt-3">
+    <div class="card-body">
+      <h3 class="h5">{{ 'Delete submissions containing an email address'|trans({}, 'Modules.Everblock.Admin') }}</h3>
+      <p class="text-muted">{{ 'Removes, in every shop, the submissions where a value is exactly this address (case-insensitive).'|trans({}, 'Modules.Everblock.Admin') }}</p>
+      <form class="form-inline" method="post" action="{{ path('admin_everblock_form_delete_by_email') }}" onsubmit="return confirm('{{ 'Delete every submission containing this address?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');">
+        <label class="sr-only" for="everblock-form-email">{{ 'Email address'|trans({}, 'Modules.Everblock.Admin') }}</label>
+        <input class="form-control mr-2" type="email" id="everblock-form-email" name="email" required maxlength="255" placeholder="{{ 'Email address'|trans({}, 'Modules.Everblock.Admin') }}" />
+        <button class="btn btn-danger" type="submit">
+          <i class="material-icons">delete</i>
+          {{ 'Delete'|trans({}, 'Admin.Actions') }}
+        </button>
+      </form>
+    </div>
+  </div>
+{% endblock %}

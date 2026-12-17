@@ -103,6 +103,86 @@ admin_everblock_blocks_delete:
   requirements:
     id: \d+
 
+admin_everblock_blocks_deleted:
+  path: /everblock/blocks/deleted
+  methods: [GET]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::deletedBlocksAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock
+
+admin_everblock_blocks_restore_deleted:
+  path: /everblock/blocks/deleted/{id}/restore
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::restoreDeletedBlockAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock:add
+  requirements:
+    id: \d+
+
+admin_everblock_block_history:
+  path: /everblock/blocks/{id}/history
+  methods: [GET]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::blockHistoryAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock
+  requirements:
+    id: \d+
+
+admin_everblock_block_revision:
+  path: /everblock/blocks/{id}/history/{revisionId}
+  methods: [GET]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::blockRevisionAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock
+  requirements:
+    id: \d+
+    revisionId: \d+
+
+admin_everblock_block_restore:
+  path: /everblock/blocks/{id}/history/{revisionId}/restore
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::restoreBlockRevisionAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock:update
+  requirements:
+    id: \d+
+    revisionId: \d+
+
+admin_everblock_block_draft_publish:
+  path: /everblock/blocks/{id}/draft/publish
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::publishBlockDraftAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock:update
+  requirements:
+    id: \d+
+
+admin_everblock_block_draft_discard:
+  path: /everblock/blocks/{id}/draft/discard
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::discardBlockDraftAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock:update
+  requirements:
+    id: \d+
+
+admin_everblock_block_make_reusable:
+  path: /everblock/blocks/{id}/make-reusable
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::makeBlockReusableAction'
+    _legacy_controller: AdminEverBlock
+    _legacy_link: AdminEverBlock:update
+  requirements:
+    id: \d+
+
 admin_everblock_blocks_toggle:
   path: /everblock/blocks/{id}/toggle
   methods: [POST]
@@ -286,3 +366,60 @@ admin_everblock_pages_delete:
     section: pages
   requirements:
     id: \d+
+
+admin_everblock_forms:
+  path: /everblock/forms
+  methods: [GET]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::formsAction'
+    _legacy_controller: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm
+
+admin_everblock_form_delete_by_email:
+  path: /everblock/forms/delete-by-email
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::deleteByEmailAction'
+    _legacy_controller: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm:delete
+
+admin_everblock_form_submissions:
+  path: /everblock/forms/{formName}
+  methods: [GET]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::submissionsAction'
+    _legacy_controller: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm
+  requirements:
+    formName: '[a-z0-9_-]{1,64}'
+
+admin_everblock_form_submission:
+  path: /everblock/forms/{formName}/{id}
+  methods: [GET]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::submissionAction'
+    _legacy_controller: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm
+  requirements:
+    formName: '[a-z0-9_-]{1,64}'
+    id: '\d+'
+
+admin_everblock_form_export:
+  path: /everblock/forms/{formName}/export
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::exportAction'
+    _legacy_controller: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm
+  requirements:
+    formName: '[a-z0-9_-]{1,64}'
+
+admin_everblock_form_submissions_delete:
+  path: /everblock/forms/{formName}/delete
+  methods: [POST]
+  defaults:
+    _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::deleteSubmissionsAction'
+    _legacy_controller: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm:delete
+  requirements:
+    formName: '[a-z0-9_-]{1,64}'

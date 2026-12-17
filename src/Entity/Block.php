@@ -265,6 +265,29 @@ class Block
         return (array) EverblockCache::cacheRetrieve($cacheId);
     }
 
+    /**
+     * Ligne de rendu de ce bloc, au format de getBlocks() (colonnes de la table, contenu deja
+     * resolu pour la langue demandee). Sert l'apercu d'un brouillon ou d'une version : le bloc
+     * n'est pas en base sous cette forme.
+     *
+     * @return array<string, mixed>
+     */
+    public function toRenderRow(int $idLang): array
+    {
+        $row = get_object_vars($this);
+        foreach ($row as $key => $value) {
+            if (is_bool($value)) {
+                $row[$key] = (int) $value;
+            }
+        }
+        $row['id_everblock'] = (int) ($this->id_everblock ?? $this->id);
+        $row['content'] = $this->translated($this->content, $idLang);
+        $row['custom_code'] = $this->translated($this->custom_code, $idLang);
+        $row['bootstrap_class'] = self::getBootstrapColClass((int) ($this->bootstrap_class ?? 0));
+
+        return $row;
+    }
+
     private static function findAllForShopLegacy(int $idLang, int $idShop): array
     {
         $idLangDefault = (int) \Configuration::get('PS_LANG_DEFAULT');

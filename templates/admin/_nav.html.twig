@@ -17,6 +17,12 @@
         <span>{{ item.title }}</span>
       </a>
     {% endfor %}
+    {% if is_granted('read', 'AdminEverBlockForm') %}
+      <a class="everblock-bo-nav__link {{ section|default('') == 'forms' ? 'is-active' : '' }}" href="{{ path('admin_everblock_forms') }}">
+        <i class="material-icons">forum</i>
+        <span>{{ 'Forms'|trans({}, 'Modules.Everblock.Admin') }}</span>
+      </a>
+    {% endif %}
     <a class="everblock-bo-nav__link {{ section|default('') == 'shortcode_documentation' ? 'is-active' : '' }}" href="{{ path('admin_everblock_shortcodes_documentation') }}">
       <i class="material-icons">menu_book</i>
       <span>{{ 'Shortcode documentation'|trans({}, 'Modules.Everblock.Admin') }}</span>

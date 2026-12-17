@@ -1,0 +1,9 @@
+{% if source == 'bo' %}{{ 'Back office'|trans({}, 'Modules.Everblock.Admin') }}
+{%- elseif source == 'bulk' %}{{ 'Bulk action'|trans({}, 'Modules.Everblock.Admin') }}
+{%- elseif source == 'mcp' %}{{ 'MCP'|trans({}, 'Modules.Everblock.Admin') }}
+{%- elseif source == 'import' %}{{ 'Import'|trans({}, 'Modules.Everblock.Admin') }}
+{%- elseif source == 'replace' %}{{ 'Search and replace'|trans({}, 'Modules.Everblock.Admin') }}
+{%- elseif source == 'restore' %}{{ 'Restore'|trans({}, 'Modules.Everblock.Admin') }}
+{%- elseif source == 'cli' %}{{ 'Command line'|trans({}, 'Modules.Everblock.Admin') }}
+{%- elseif source == 'upgrade' %}{{ 'Upgrade'|trans({}, 'Modules.Everblock.Admin') }}
+{%- else %}{{ source }}{% endif -%}

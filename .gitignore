@@ -49,3 +49,8 @@ id_rsa*
 id_dsa*
 *.ppk
 /docs
+
+# Test tooling (tests/ is not shipped)
+/tests/vendor/
+tests/composer.lock
+.phpunit.result.cache

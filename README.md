@@ -6,7 +6,7 @@ Ever Block est un module gratuit pour PrestaShop qui permet d'ajouter des blocs 
 
 Le module est concu pour les boutiques PrestaShop 8 et 9. PrestaShop 1.7 n'est plus une cible de compatibilite.
 
-Version documentee : 9.0.8.
+Version documentee : 9.2.0.
 
 [Faire un don pour soutenir le developpement des modules gratuits Team Ever](https://www.paypal.com/donate?hosted_button_id=3CM3XREMKTMSE)
 
@@ -166,6 +166,116 @@ Le module peut :
 - rafraichir un token Instagram et telecharger les medias utilises par `[everinstagram]` ;
 - recuperer les derniers articles d'un site WordPress REST pour `[wordpress-posts]`.
 
+## Historique, brouillon et blocs reutilisables
+
+### Historique des blocs
+
+Chaque ecriture d'un bloc cree une version dans la table `everblock_revision` (etat complet du bloc, toutes langues), dans la meme transaction que l'ecriture : si la version ne peut pas etre enregistree, la modification est refusee. Sont tracees toutes les sources : formulaire et routes du back office (`bo`), actions groupees (`bulk`), outils MCP (`mcp`), import (`import`), rechercher-remplacer et `content_replace` (`replace`), restauration d'une version ou de la sauvegarde SQL du module (`restore`), commandes console (`cli`) et version de reference (`upgrade`, voir ci-dessous). Une ecriture qui ne change rien ne cree pas de version. En multiboutique, une version est enregistree pour chaque boutique ou la ligne du bloc existe.
+
+L'historique est actif par defaut apres la mise a jour vers 9.1.0 et ne change rien a l'affichage front. La mise a jour ne cree aucune version : un bloc existant n'a pas d'historique tant qu'il n'est pas modifie. A sa premiere modification (enregistrement ou activation / desactivation), l'etat d'avant est d'abord enregistre comme version de reference (source `upgrade`, resume `baseline`), puis le nouvel etat : la premiere modification apres la mise a jour s'annule donc comme les autres. Si les fichiers du module sont deployes avant que la mise a jour ne tourne, l'ecriture des blocs fonctionne quand meme (l'historique est saute et une alerte est journalisee une fois par requete) ; la verification de la base (premiere ouverture de la configuration apres le deploiement, bouton de verification ou `everblock:tools:execute checkdatabase`) cree la table et les reglages manquants. La sauvegarde SQL du module n'inclut pas la table d'historique ; sa restauration enregistre une version `restore` pour chaque bloc restaure.
+
+Libelles : l'interface est en anglais tant qu'aucune traduction n'est installee ; les noms anglais sont donnes entre parentheses.
+
+Dans le back office :
+
+- l'onglet `Historique` (`History`) d'un bloc liste les versions (date, auteur, source, resume, statut) ;
+- `Comparer` (`Compare`) affiche les reglages modifies en tableau avant / apres et les contenus HTML ligne a ligne, langue par langue (calcul cote serveur) ;
+- `Restaurer cette version` (`Restore this version`) reenregistre l'etat de la version comme un enregistrement normal (source `restore`) : cela cree une nouvelle version et vide le cache du bloc. Une restauration s'annule en restaurant la version precedente. Une langue ajoutee apres la version garde son contenu actuel ;
+- l'ecran `Blocs supprimes` (`Deleted blocks`), accessible depuis la liste des blocs, restaure un bloc supprime avec son identifiant d'origine, donc les `[everblock N]` existants refonctionnent. La restauration est refusee si l'identifiant a ete reutilise entre temps.
+
+Droits : consulter l'historique et les blocs supprimes demande `read`, restaurer demande `update` (et `create` pour un bloc supprime). Les routes de restauration sont en POST.
+
+### Brouillon
+
+Dans le formulaire d'un bloc existant, `Enregistrer comme brouillon` (`Save as draft`) stocke l'etat saisi en version `draft` sans toucher au bloc en ligne. Il y a un seul brouillon par bloc et par boutique : un nouvel enregistrement en brouillon remplace le precedent. A l'ouverture du bloc, un bandeau indique l'auteur et la date du brouillon et propose `Ouvrir le brouillon` (`Open the draft`), `Apercu du brouillon` (`Preview the draft`), `Publier le brouillon` (`Publish the draft`) et `Supprimer le brouillon` (`Delete the draft`).
+
+- Publier enregistre l'etat du brouillon comme un enregistrement normal (version `published`, source `bo`) puis supprime le brouillon. Si le bloc publie a change depuis la creation du brouillon (autre personne, MCP), la publication avertit, propose de comparer le brouillon avec la version publiee (`Compare the draft with the published version` : le brouillon est toujours affiche comme cote « apres ») et demande une confirmation (`Publier quand meme`, `Publish anyway`).
+- L'apercu d'un brouillon ou de n'importe quelle version de l'historique est rendu dans le back office, par la route d'apercu du bloc (droit `read`, parametre `revision` verifie comme appartenant au bloc) : il ne passe pas par le front office. Si le brouillon deplace le bloc sur un autre hook ou change ses groupes, l'apercu rend l'etat de la version.
+- Les outils MCP ne creent pas de brouillon.
+
+### Blocs reutilisables
+
+Le choix de hook du formulaire propose `Aucun : bloc reutilisable (inclus avec [everblock N])` (`None — reusable block (included with [everblock N])`), enregistre avec `id_hook = 0`. Un tel bloc n'est rendu par aucun hook, seulement la ou il est inclus avec `[everblock N]`, et uniquement s'il est actif, dans ses dates et autorise pour les groupes du visiteur. La liste des blocs affiche `Reutilisable` (`Reusable`) a la place du hook, un filtre dedie et le code `[everblock N]` a copier. Les outils MCP `block_save` et `blocks_list` acceptent et affichent l'absence de hook : seule la valeur `"none"` la designe ; avec `block_save`, un hook vide `""` laisse le hook d'un bloc existant inchange et reste refuse a la creation.
+
+Audit : `Configuration > Trouver les blocs inactifs inclus ailleurs` (`Find inactive blocks included elsewhere`) liste, pour la boutique courante, les blocs inactifs references par un `[everblock N]` (contenus des blocs, shortcodes, pages Everblock, pages CMS, descriptions produit et categorie), avec un bouton `Convertir en bloc reutilisable actif` (`Convert to an active reusable block`) par bloc. Rien n'est converti automatiquement.
+
+### Reglages et purge
+
+Onglet `Reglages` de la configuration :
+
+| Reglage | Defaut | Role |
+|---|---|---|
+| `EVERBLOCK_REVISION_LIMIT` | `50` | Nombre de versions gardees par bloc et par boutique. `0` = illimite. Le brouillon en cours et la derniere version publiee ne sont jamais purges. |
+| `EVERBLOCK_REVISION_DELETED_DAYS` | `30` | Nombre de jours pendant lesquels l'historique d'un bloc supprime est garde. `0` = garde indefiniment. |
+
+Les deux champs sont des entiers superieurs ou egaux a 0 ; un champ laisse vide remet la valeur par defaut. Leur enregistrement demande le droit `update` comme le reste de la configuration.
+
+La limite par bloc (`EVERBLOCK_REVISION_LIMIT`) est appliquee a chaque ecriture du bloc ; `purgeRevisions` ne purge que l'historique des blocs supprimes.
+
+Purge de l'historique des blocs supprimes : action cron `purgeRevisions` (URL signee de `Configuration > Taches crons`) ou console `php bin/console everblock:tools:execute purgeRevisions`. L'ecran `Blocs supprimes` purge aussi les versions expirees a l'ouverture. La desinstallation supprime la table `everblock_revision`.
+
+## Formulaires
+
+Les formulaires de contact (`[evercontactform_open]` ... `[evercontactform_close]`) sont nommables, peuvent conserver leurs envois dans le back office et sont proteges contre le spam. Un formulaire existant (sans `name`, sans `key`) ne change pas de comportement : la conservation est desactivee par defaut et l'envoi par e-mail reste identique.
+
+### Nom du formulaire et cle des champs
+
+- `name` : nom du formulaire, `[evercontactform_open name="devis"]`. Caracteres `a-z`, `0-9`, `-` et `_`, 64 caracteres au plus ; un nom absent ou invalide donne `default`. Le nom regroupe les envois dans le back office.
+- `key` : cle stable d'un champ, `[evercontact type="text" label="Votre nom" key="nom"]`. Caracteres `a-z`, `0-9` et `_`, 64 caracteres au plus. Elle sert de nom de champ poste a la place du libelle : renommer le libelle ne casse plus l'export (une colonne par cle, intitule du libelle le plus recent). Les cles reservees (`token`, `everHide`, `submit`, `action`, `fc`, `module`, `controller`, `isolang`, `id_lang`, `ajax`, `everform`, `everform_ts`, `ever_website`, `everconsent`) et les cles repetees sont ignorees. Deux champs au meme libelle sans `key` restent distincts (la seconde cle est suffixee `_2`).
+- Le nom du formulaire et les libelles sont signes dans le formulaire affiche : un nom ou un libelle modifie cote navigateur n'est pas retenu et l'envoi est range sous `default`.
+
+### Consentement
+
+`[evercontact type="consent" label="J'accepte la politique de confidentialite" link="/content/2-politique" required="true"]` ajoute une case de consentement.
+
+- Avec un `label` : case propre au module (`everconsent`), consentement stocke avec son texte, la langue et la date.
+- Sans `label` et avec le module officiel `psgdpr` actif : la case et le texte de `psgdpr` sont affiches (hook `displayGDPRConsent`). Elle est bloquante si elle est obligatoire et le consentement est journalise.
+- Sans `label` et sans `psgdpr` : la case propre au module avec le texte par defaut (`I agree to the processing of my personal data.`).
+- `link` : lien optionnel vers la politique (adresse du site ou `/chemin`, les autres schemas sont ignores).
+
+### Conservation des envois
+
+Reglage `Keep form submissions in the back office` (`Conserver les envois dans le back office`, desactive par defaut). Quand il est actif, chaque envoi valide est enregistre **avant** l'envoi de l'e-mail : si l'e-mail echoue, l'envoi est quand meme conserve et marque `Not sent` (pastille `Non envoye`).
+
+Stockes : le nom du formulaire, la boutique, la langue, l'URL de la page, les champs (cle, libelle, valeur) dans l'ordre d'affichage, le consentement, l'etat d'envoi de l'e-mail et la date. Jamais stockes : le jeton de securite, les destinataires signes, les champs techniques, les pieces jointes (seuls leurs noms assainis), l'adresse IP et le navigateur.
+
+### Ecrans
+
+Menu `Ever Block > Forms` (`Formulaires`), droits de l'onglet `AdminEverBlockForm` :
+
+| Ecran | Contenu | Droit |
+|---|---|---|
+| Liste des formulaires | Un formulaire par ligne avec le nombre d'envois, le dernier envoi (`Last submission`) et le nombre d'e-mails non envoyes (`Email not sent`) ; rappel de la duree de conservation. `Delete submissions containing an email address` (`Supprimer les envois contenant une adresse e-mail`) supprime les envois d'une adresse (casse ignoree, adresse exacte). | `read`, suppression `delete` |
+| Envois d'un formulaire | Liste paginee, filtre par periode (`From` / `To`), apercu, case de consentement, pastille `Not sent`. `Delete selected` et `Delete all submissions of this form` (toute la periode). | `read`, suppression `delete` |
+| Detail d'un envoi | Date, langue, page, e-mail envoye, consentement et reponses (valeurs multilignes conservees). | `read` |
+| `Export CSV (current period)` | CSV UTF-8 avec BOM (ouvert directement dans Excel), separateur `;`, une colonne par cle, toute cellule pouvant etre lue comme une formule est neutralisee. | `read` |
+
+La suppression et l'export se font en POST avec le jeton CSRF natif de PrestaShop.
+
+### Anti-spam
+
+Onglet `Forms` de la configuration :
+
+| Reglage | Defaut | Role |
+|---|---|---|
+| `EVERBLOCK_FORM_STORE` | `0` | Conserver les envois dans le back office. |
+| `EVERBLOCK_FORM_RETENTION_DAYS` | `90` | Duree de conservation en jours. `0` = sans limite. |
+| `EVERBLOCK_FORM_HONEYPOT` | `1` | Champ piege cache (`ever_website`) : un envoi qui le remplit recoit la meme reponse de succes qu'un envoi normal, sans e-mail ni stockage. |
+| `EVERBLOCK_FORM_MIN_DELAY` | `0` | Refuse (message `Please take a moment before sending the form.`) un formulaire envoye trop vite apres son affichage (horodatage signe, `everform_ts`). |
+| `EVERBLOCK_FORM_MIN_DELAY_SECONDS` | `3` | Delai minimal en secondes. |
+| `EVERBLOCK_FORM_RATE_LIMIT` | `0` | Limite le nombre d'envois par adresse IP (message `Too many messages sent, please try again later.`). |
+| `EVERBLOCK_FORM_RATE_LIMIT_MAX` | `5` | Nombre maximal d'envois dans la fenetre. |
+| `EVERBLOCK_FORM_RATE_LIMIT_WINDOW` | `600` | Fenetre en secondes. |
+
+Les interrupteurs sont oui/non, les autres champs sont des entiers superieurs ou egaux a 0 ; un champ laisse vide remet la valeur par defaut. La limite par IP ne stocke que l'empreinte SHA-256 de l'adresse (jamais l'adresse). Une page en cache d'avant la mise a jour (sans champs techniques) reste acceptee et rangee sous `default`.
+
+### Purge, RGPD et desinstallation
+
+- Purge : action cron `purgeFormSubmissions` (URL signee de `Configuration > Taches crons`) ou console `php bin/console everblock:tools:execute purgeFormSubmissions`. Elle supprime les envois plus anciens que `EVERBLOCK_FORM_RETENTION_DAYS` jours (rien si `0`) et les fenetres anti-spam terminees.
+- psgdpr : les demandes d'effacement et d'export d'un client (hooks `actionDeleteGDPRCustomer` et `actionExportGDPRData`) suppriment ou exportent les envois dont un champ vaut l'adresse e-mail du client ; le consentement est enregistre via `registerGDPRConsent`.
+- Mise a jour : `upgrade/upgrade-9.2.0.php` cree les deux tables (`everblock_form_submission`, `everblock_form_throttle`), les reglages, l'onglet `Forms` et les hooks. Si les fichiers sont deployes avant que la mise a jour ne tourne, le formulaire reste fonctionnel (la conservation est sautee et une alerte est journalisee) ; la verification de la base (premiere ouverture de la configuration, `everblock:tools:execute checkdatabase`) cree les tables et reglages manquants. **Deployer le module puis lancer la mise a jour depuis le back office des modules avant d'activer la conservation.**
+- Desinstallation : supprime les deux tables, les reglages et l'onglet.
+
 ## Cache et performances
 
 Ever Block utilise un cache module centralise dans `Everblock\Tools\Service\EverblockCache`, sur deux niveaux :
@@ -194,6 +304,8 @@ La page `Configuration > Taches crons` genere des URLs signees avec un token rot
 - `droplogs`
 - `refreshtokens`
 - `fetchwordpressposts`
+- `purgeRevisions`
+- `purgeFormSubmissions`
 
 Les actions de restauration, migration ou securisation restent disponibles en console ou via les boutons du back office, pas via le controleur front cron.
 
@@ -214,6 +326,8 @@ Toutes les commandes doivent etre lancees depuis la racine PrestaShop avec PHP 8
 | `php bin/console everblock:tools:execute refreshtokens` | Rafraichit le token Instagram. |
 | `php bin/console everblock:tools:execute removeinlinecsstags [idshop]` | Supprime les attributs `style` des descriptions produit. |
 | `php bin/console everblock:tools:execute removehn [idshop]` | Remplace les titres `h1` a `h6` dans les descriptions par des paragraphes classes. |
+| `php bin/console everblock:tools:execute purgeRevisions` | Supprime l'historique des blocs supprimes depuis plus de `EVERBLOCK_REVISION_DELETED_DAYS` jours. |
+| `php bin/console everblock:tools:execute purgeFormSubmissions` | Supprime les envois de formulaires plus anciens que `EVERBLOCK_FORM_RETENTION_DAYS` jours (`0` = rien) et les fenetres anti-spam terminees. |
 | `php bin/console everblock:tools:execute droplogs` | Vide les logs natifs PrestaShop. |
 | `php bin/console everblock:tools:execute dropunusedlangs` | Supprime les traductions orphelines. |
 | `php bin/console everblock:tools:execute securewithapache` | Ajoute des protections Apache dans les dossiers module. |

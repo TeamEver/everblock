@@ -56,27 +56,36 @@ final class EverblockPreviewToken
     public const PARAM_EXPIRES = 'ever_expires';
     public const PARAM_NONCE = 'ever_nonce';
     public const PARAM_TOKEN = 'token';
+    public const PARAM_REVISION = 'id_everblock_revision';
 
     /**
      * Query parameters of a fresh preview link.
      *
+     * $idRevision > 0 previews that stored version (or draft) of the block instead of the live
+     * row. It is only part of the link, and of the signed payload, when it is positive.
+     *
      * @return array<string, int|string>
      */
-    public static function buildLinkParameters(int $idBlock, int $idShop, int $idLang, int $idEmployee, ?int $now = null): array
+    public static function buildLinkParameters(int $idBlock, int $idShop, int $idLang, int $idEmployee, ?int $now = null, int $idRevision = 0): array
     {
         $now = $now === null ? time() : (int) $now;
         $expires = $now + self::TTL;
         $nonce = EverblockSignedToken::generateNonce();
 
-        return [
+        $parameters = [
             self::PARAM_BLOCK => $idBlock,
             self::PARAM_LANG => $idLang,
             self::PARAM_SHOP => $idShop,
             self::PARAM_EMPLOYEE => $idEmployee,
             self::PARAM_EXPIRES => $expires,
             self::PARAM_NONCE => $nonce,
-            self::PARAM_TOKEN => self::sign($idBlock, $idShop, $idLang, $idEmployee, $expires, $nonce),
+            self::PARAM_TOKEN => self::sign($idBlock, $idShop, $idLang, $idEmployee, $expires, $nonce, $idRevision),
         ];
+        if ($idRevision > 0) {
+            $parameters[self::PARAM_REVISION] = $idRevision;
+        }
+
+        return $parameters;
     }
 
     /**
@@ -89,11 +98,12 @@ final class EverblockPreviewToken
         int $idEmployee,
         int $expires,
         string $nonce,
-        string $providedToken
+        string $providedToken,
+        int $idRevision = 0
     ): bool {
         return EverblockSignedToken::verify(
             self::PURPOSE,
-            self::payload($idBlock, $idShop, $idLang, $idEmployee),
+            self::payload($idBlock, $idShop, $idLang, $idEmployee, $idRevision),
             $expires,
             $nonce,
             $providedToken
@@ -105,11 +115,11 @@ final class EverblockPreviewToken
         return EverblockSignedToken::isFresh($expires, self::TTL, $now);
     }
 
-    private static function sign(int $idBlock, int $idShop, int $idLang, int $idEmployee, int $expires, string $nonce): string
+    private static function sign(int $idBlock, int $idShop, int $idLang, int $idEmployee, int $expires, string $nonce, int $idRevision = 0): string
     {
         return EverblockSignedToken::sign(
             self::PURPOSE,
-            self::payload($idBlock, $idShop, $idLang, $idEmployee),
+            self::payload($idBlock, $idShop, $idLang, $idEmployee, $idRevision),
             $expires,
             $nonce
         );
@@ -118,13 +128,19 @@ final class EverblockPreviewToken
     /**
      * @return array<string, int>
      */
-    private static function payload(int $idBlock, int $idShop, int $idLang, int $idEmployee): array
+    private static function payload(int $idBlock, int $idShop, int $idLang, int $idEmployee, int $idRevision = 0): array
     {
-        return [
+        $payload = [
             'id_everblock' => $idBlock,
             'id_shop' => $idShop,
             'id_lang' => $idLang,
             'id_employee' => $idEmployee,
         ];
+        // Only signed when set: a link without revision keeps exactly the signature it always had.
+        if ($idRevision > 0) {
+            $payload['id_revision'] = $idRevision;
+        }
+
+        return $payload;
     }
 }

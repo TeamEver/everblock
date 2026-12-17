@@ -23,6 +23,7 @@
 {assign var="unique" value=$field.unique}
 {assign var="id" value=$field.id}
 {assign var="class" value=$field.class}
+{assign var="inputName" value=$field.input_name|default:$field.label}
 
 {if $type == 'sento'}
   {assign var="secureValue" value=$field.secure_value|default:''}
@@ -31,17 +32,17 @@
 {elseif in_array($type, ['password','tel','email','datetime-local','date','text','number'])}
   <div class="form-group mb-4{if $class} {$class|escape:'htmlall':'UTF-8'}{/if}">
     <label for="{$id}" class="visually-hidden">{$label nofilter}</label>
-    <input type="{$type}" class="form-control" name="{$label}" id="{$id}" placeholder="{$label}"{if $value} value="{$value|escape:'htmlall':'UTF-8'}"{/if}{if $required} required{/if}>
+    <input type="{$type}" class="form-control" name="{$inputName}" id="{$id}" placeholder="{$label}"{if $value} value="{$value|escape:'htmlall':'UTF-8'}"{/if}{if $required} required{/if}>
   </div>
 {elseif $type == 'textarea'}
   <div class="form-group mb-4{if $class} {$class|escape:'htmlall':'UTF-8'}{/if}">
     <label for="{$id}" class="visually-hidden">{$label nofilter}</label>
-    <textarea class="form-control" name="{$label}" id="{$id}" placeholder="{$label}"{if $required} required{/if}>{$value|escape:'htmlall':'UTF-8'}</textarea>
+    <textarea class="form-control" name="{$inputName}" id="{$id}" placeholder="{$label}"{if $required} required{/if}>{$value|escape:'htmlall':'UTF-8'}</textarea>
   </div>
 {elseif $type == 'select'}
   <div class="form-group mb-4{if $class} {$class|escape:'htmlall':'UTF-8'}{/if}">
     <label for="{$id}" class="visually-hidden">{$label nofilter}</label>
-    <select class="form-control" name="{$label}" id="{$id}"{if $required} required{/if}>
+    <select class="form-control" name="{$inputName}" id="{$id}"{if $required} required{/if}>
       <option value="" disabled selected>{$label}</option>
       {foreach from=$values item=val}
         {assign var='trimmed' value=$val|trim}
@@ -53,7 +54,7 @@
   <div class="form-group mb-4{if $class} {$class|escape:'htmlall':'UTF-8'}{/if}">
     <label for="{$id}" class="visually-hidden">{$label nofilter}</label>
     {assign var='selectedValues' value=","|explode:$value}
-    <select class="form-control" name="{$label}[]" id="{$id}" multiple{if $required} required{/if}>
+    <select class="form-control" name="{$inputName}[]" id="{$id}" multiple{if $required} required{/if}>
       {foreach from=$values item=val}
         {assign var='trimmed' value=$val|trim}
         <option value="{$trimmed}"{if in_array($trimmed,$selectedValues)} selected{/if}>{$trimmed}</option>
@@ -69,7 +70,7 @@
           {assign var='trimmed' value=$val|trim}
           {assign var='radioId' value="radio_`$unique`_`$trimmed`"}
           <div class="form-check-inline">
-            <input type="radio" class="form-check-input" name="{$label}" value="{$trimmed}" id="{$radioId}"{if $value == $trimmed} checked{/if}{if $required} required{/if}>
+            <input type="radio" class="form-check-input" name="{$inputName}" value="{$trimmed}" id="{$radioId}"{if $value == $trimmed} checked{/if}{if $required} required{/if}>
             <label class="form-check-label" for="{$radioId}">{$trimmed}</label>
           </div>
         {/foreach}
@@ -86,7 +87,7 @@
           {assign var='trimmed' value=$val|trim}
           {assign var='checkboxId' value="checkbox_`$unique`_`$trimmed`"}
           <div class="form-check-inline">
-            <input type="checkbox" class="form-check-input" name="{$label}[]" value="{$trimmed}" id="{$checkboxId}"{if in_array($trimmed,$checkedValues)} checked{/if}{if $required} required{/if}>
+            <input type="checkbox" class="form-check-input" name="{$inputName}[]" value="{$trimmed}" id="{$checkboxId}"{if in_array($trimmed,$checkedValues)} checked{/if}{if $required} required{/if}>
             <label class="form-check-label" for="{$checkboxId}">{$trimmed}</label>
           </div>
         {/foreach}
@@ -96,7 +97,16 @@
 {elseif $type == 'file'}
   <div class="form-group mb-4{if $class} {$class|escape:'htmlall':'UTF-8'}{/if}">
     <label for="{$id}" class="visually-hidden">{$label nofilter}</label>
-    <input type="file" class="form-control-file" name="{$label}" id="{$id}"{if $required} required{/if}>
+    <input type="file" class="form-control-file" name="{$inputName}" id="{$id}"{if $required} required{/if}>
+  </div>
+{elseif $type == 'consent'}
+  <div class="form-group mb-4 evercontact-consent{if $class} {$class|escape:'htmlall':'UTF-8'}{/if}">
+    {if $field.consent_mode == 'psgdpr'}{$field.consent_html nofilter}{else}
+    <div class="form-check">
+      <input type="checkbox" class="form-check-input" name="everconsent" value="1" id="{$id}"{if $required} required{/if}>
+      <label class="form-check-label" for="{$id}">{if $field.consent_link}<a href="{$field.consent_link|escape:'htmlall':'UTF-8'}" target="_blank" rel="noopener noreferrer">{$label nofilter}</a>{else}{$label nofilter}{/if}</label>
+    </div>
+    {/if}
   </div>
 {elseif $type == 'submit'}
   <button type="submit" class="btn btn-primary evercontactsubmit{if $class} {$class|escape:'htmlall':'UTF-8'}{/if}">{$label}</button>

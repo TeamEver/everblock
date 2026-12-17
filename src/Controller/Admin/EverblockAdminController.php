@@ -17,6 +17,16 @@ use Everblock\Tools\Query\GetAdminItemQuery;
 use Everblock\Tools\Query\ListAdminItemsQuery;
 use Everblock\Tools\Repository\BlockRepository;
 use Everblock\Tools\Repository\HookRepository;
+use Everblock\Tools\Handler\SaveAdminItemHandler;
+use Everblock\Tools\Revision\BlockSnapshot;
+use Everblock\Tools\Revision\DraftConflictException;
+use Everblock\Tools\Revision\DraftManager;
+use Everblock\Tools\Revision\RevisionComparator;
+use Everblock\Tools\Revision\RevisionContext;
+use Everblock\Tools\Revision\RevisionRecorder;
+use Everblock\Tools\Revision\RevisionRepository;
+use Everblock\Tools\Revision\RevisionRestorer;
+use Everblock\Tools\Revision\ReusableBlockAuditor;
 use Everblock\Tools\Service\AdminConfigurationManager;
 use Everblock\Tools\Service\EverblockPreviewBuilder;
 use Everblock\Tools\Service\EverblockTools;
@@ -45,7 +55,7 @@ final class EverblockAdminController extends FrameworkBundleAdminController
         'duplicate' => 'create',
     ];
 
-    private const SECTION_CONFIG = [
+    public const SECTION_CONFIG = [
         'blocks' => [
             'title' => 'HTML Blocks',
             'form' => BlockType::class,
@@ -83,8 +93,10 @@ final class EverblockAdminController extends FrameworkBundleAdminController
                 'date_end',
                 'modal',
                 'active',
+                'reusable',
             ],
             'boolean_columns' => [
+                'reusable',
                 'only_home',
                 'only_category',
                 'only_category_product',
@@ -109,6 +121,7 @@ final class EverblockAdminController extends FrameworkBundleAdminController
                 'date_end' => 'Date end',
                 'modal' => 'Is modal',
                 'active' => 'Status',
+                'reusable' => 'Reusable',
             ],
         ],
         'hooks' => [
@@ -171,7 +184,12 @@ final class EverblockAdminController extends FrameworkBundleAdminController
         private HookRepository $hookRepository,
         private FormFactoryInterface $formFactory,
         private AdminConfigurationManager $adminConfigurationManager,
-        private TranslatorInterface $translator
+        private TranslatorInterface $translator,
+        private RevisionRepository $revisionRepository,
+        private RevisionRestorer $revisionRestorer,
+        private RevisionComparator $revisionComparator,
+        private DraftManager $draftManager,
+        private ReusableBlockAuditor $reusableBlockAuditor
     ) {
     }
 
@@ -240,6 +258,10 @@ final class EverblockAdminController extends FrameworkBundleAdminController
             'configuration_form' => $form->createView(),
             'configuration_tabs' => EverblockConfigurationType::tabs($viewContext['has_stores']),
             'cron_links' => $viewContext['cron_links'],
+            // The scan reads long texts with unindexed LIKE queries: only on explicit request.
+            'inactive_referenced_blocks' => $request->query->getBoolean('audit_inactive')
+                ? $this->reusableBlockAuditor->findInactiveReferencedBlocks($this->shopId())
+                : null,
             'current_images' => $viewContext['current_images'],
             'field_tabs' => EverblockConfigurationType::fieldTabs(
                 $viewContext['languages'],
@@ -434,6 +456,24 @@ final class EverblockAdminController extends FrameworkBundleAdminController
     }
 
     /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('update', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('update', request.get('_legacy_controller'))")]
+    public function makeBlockReusableAction(int $id): RedirectResponse
+    {
+        try {
+            $previous = $this->blockRepository->find($id, $this->shopId());
+            $this->reusableBlockAuditor->convert($id, $this->shopId());
+            $this->clearBlockCache($id, $previous !== null ? (int) $previous->id_hook : null);
+            $this->addFlash('success', $this->transAdmin('The block is now a reusable block and is active.'));
+        } catch (\RuntimeException $exception) {
+            $this->addFlash('error', $this->transAdmin('The requested block could not be found.'));
+        }
+
+        return $this->redirectToRoute('admin_everblock_configuration', ['audit_inactive' => 1]);
+    }
+
+    /**
      * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('create', request.get('_legacy_controller'))")
      */
     #[AdminSecurity("is_granted('create', request.get('_legacy_controller'))")]
@@ -482,6 +522,18 @@ final class EverblockAdminController extends FrameworkBundleAdminController
             return $this->redirectToRoute('admin_everblock_blocks');
         }
 
+        $count = RevisionContext::run('bulk', fn (): int => $this->applyBulkAction($ids, $bulkAction));
+
+        $this->addFlash('success', $this->transAdmin('%count% block(s) processed successfully.', ['%count%' => $count]));
+
+        return $this->redirectToRoute('admin_everblock_blocks');
+    }
+
+    /**
+     * @param int[] $ids
+     */
+    private function applyBulkAction(array $ids, string $bulkAction): int
+    {
         $count = 0;
         foreach ($ids as $id) {
             $block = $this->blockRepository->find($id, $this->shopId());
@@ -511,15 +563,22 @@ final class EverblockAdminController extends FrameworkBundleAdminController
             }
         }
 
-        $this->addFlash('success', $this->transAdmin('%count% block(s) processed successfully.', ['%count%' => $count]));
-
-        return $this->redirectToRoute('admin_everblock_blocks');
+        return $count;
     }
 
     private function handleForm(Request $request, string $section, ?int $id): Response
     {
         $config = $this->config($section);
-        $data = $this->commandBus->handle(new GetAdminItemQuery($section, $id, $this->shopId(), $this->languageId()));
+        $isBlock = $section === 'blocks' && $id !== null;
+        $draft = $isBlock ? $this->draftManager->current($id, $this->shopId()) : null;
+        $openDraft = $draft !== null && $request->query->getBoolean('draft');
+        $data = $this->commandBus->handle(new GetAdminItemQuery(
+            $section,
+            $id,
+            $this->shopId(),
+            $this->languageId(),
+            $openDraft ? DraftManager::snapshotOf($draft) : null
+        ));
         $formOptions = $this->formOptions($section);
         if ($section === 'blocks' && $id === null && empty($data['groups'])) {
             $data['groups'] = array_values(array_map('intval', $formOptions['group_choices']));
@@ -529,6 +588,9 @@ final class EverblockAdminController extends FrameworkBundleAdminController
 
         if ($form->isSubmitted() && $form->isValid()) {
             $formData = $form->getData();
+            if ($isBlock && $request->request->has('save_as_draft')) {
+                return $this->saveBlockDraft($id, $formData);
+            }
             if ($section === 'pages') {
                 $uploadedName = $this->handlePageCoverUpload($form->get('cover_image')->getData());
                 if ($uploadedName !== null) {
@@ -543,6 +605,11 @@ final class EverblockAdminController extends FrameworkBundleAdminController
                 $formData,
                 Language::getLanguages(false)
             ));
+            if ($openDraft) {
+                // The submitted form was the opened draft: its state is now published, so the draft is spent.
+                // Any other save keeps the draft, so that publishing it later detects the conflict.
+                $this->draftManager->discard($id, $this->shopId());
+            }
             $this->addFlash('success', $this->transAdmin('Item saved successfully.'));
 
             if ($request->request->has('save_and_stay')) {
@@ -564,7 +631,32 @@ final class EverblockAdminController extends FrameworkBundleAdminController
             'tab_help' => $section === 'blocks' ? BlockType::tabHelp() : [],
             'tinymce_enabled' => in_array($section, ['blocks', 'shortcodes', 'pages'], true) && (bool) \Configuration::get('EVERBLOCK_TINYMCE'),
             'id' => $id,
+            'draft' => $draft,
+            'draft_open' => $openDraft,
+            'draft_conflict' => $draft !== null && $this->draftManager->hasConflict((int) $id, $this->shopId()),
+            'live_revision_id' => $isBlock ? $this->liveRevisionId((int) $id) : 0,
         ]);
+    }
+
+    /**
+     * Stores the submitted block form as the draft of the block, without writing the block.
+     *
+     * @param array<string, mixed> $formData
+     */
+    private function saveBlockDraft(int $id, array $formData): RedirectResponse
+    {
+        $existing = $this->blockRepository->find($id, $this->shopId());
+        if ($existing === null) {
+            $this->addFlash('error', $this->transAdmin('The requested block could not be found.'));
+
+            return $this->redirectToRoute('admin_everblock_blocks');
+        }
+
+        $edited = SaveAdminItemHandler::blockFromFormData($existing, $id, $this->shopId(), $formData, Language::getLanguages(false));
+        $this->draftManager->saveDraft($edited, $this->shopId());
+        $this->addFlash('success', $this->transAdmin('Draft saved. The published block has not changed.'));
+
+        return $this->redirectToRoute('admin_everblock_blocks_edit', ['id' => $id, 'draft' => 1]);
     }
 
     /**
@@ -575,6 +667,17 @@ final class EverblockAdminController extends FrameworkBundleAdminController
     #[AdminSecurity("is_granted('read', request.get('_legacy_controller'))")]
     public function previewRedirectAction(int $id, Request $request): Response
     {
+        // ?revision=<id> previews a stored version or the draft of this block instead of the live row.
+        // Checked outside the try block so that a foreign revision is a plain 404.
+        $revision = null;
+        $revisionId = (int) $request->query->get('revision', 0);
+        if ($revisionId > 0) {
+            $revision = $this->revisionRepository->find($revisionId);
+            if (!$this->isBlockRevision($revision, $id)) {
+                throw $this->createNotFoundException($this->transAdmin('The requested revision could not be found.'));
+            }
+        }
+
         $error = null;
         $block = null;
         $previewData = [
@@ -604,8 +707,10 @@ final class EverblockAdminController extends FrameworkBundleAdminController
                 throw new \Exception($this->transAdmin('Unable to find the requested block.'));
             }
 
+            $rendered = $revision !== null ? BlockSnapshot::applyRevisionTo($revision, clone $block) : null;
+
             $builder = new EverblockPreviewBuilder($module, $context);
-            $previewData = $builder->buildPreview($block, $this->collectPreviewParameters($request));
+            $previewData = $builder->buildPreview($block, $this->collectPreviewParameters($request), $rendered);
         } catch (\Throwable $exception) {
             // Rendering can execute Smarty templates, hooks and module code. Keeping Throwable here
             // prevents a broken block from turning the preview route into a back office 500.
@@ -718,7 +823,7 @@ final class EverblockAdminController extends FrameworkBundleAdminController
     {
         $options = ['languages' => Language::getLanguages(false)];
         if ($section === 'blocks') {
-            $options['hook_choices'] = ['Choose a hook' => 0] + $this->hookRepository->choices();
+            $options['hook_choices'] = ['None — reusable block (included with [everblock N])' => 0] + $this->hookRepository->choices();
             $options['category_choices'] = $this->categoryChoices();
             $options['manufacturer_choices'] = $this->manufacturerChoices();
             $options['supplier_choices'] = $this->supplierChoices();
@@ -913,6 +1018,247 @@ final class EverblockAdminController extends FrameworkBundleAdminController
                 $ids[] = (int) $value;
             }
         }
+    }
+
+    /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('read', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('read', request.get('_legacy_controller'))")]
+    public function blockHistoryAction(int $id): Response
+    {
+        $history = $this->revisionRepository->listFor(RevisionRecorder::ENTITY_BLOCK, $id, $this->shopId());
+        $block = $this->blockRepository->find($id, $this->shopId());
+        if ($history === [] && $block === null) {
+            $this->addFlash('error', $this->transAdmin('The requested block could not be found.'));
+
+            return $this->redirectToRoute('admin_everblock_blocks');
+        }
+
+        return $this->render('@Modules/everblock/templates/admin/revision_history.html.twig', $this->blockScreenContext(
+            'Ever Block - ' . $this->transAdmin('History'),
+            [
+                'block_id' => $id,
+                'block' => $block,
+                'revisions' => $history,
+                'live_revision_id' => $this->liveRevisionId($id),
+            ]
+        ));
+    }
+
+    /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('read', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('read', request.get('_legacy_controller'))")]
+    public function blockRevisionAction(int $id, int $revisionId, Request $request): Response
+    {
+        $revision = $this->revisionRepository->find($revisionId);
+        if (!$this->isBlockRevision($revision, $id)) {
+            $this->addFlash('error', $this->transAdmin('The requested revision could not be found.'));
+
+            return $this->redirectToRoute('admin_everblock_block_history', ['id' => $id]);
+        }
+
+        $compareId = (int) $request->query->get('compare', 0);
+        $other = $compareId > 0 ? $this->revisionRepository->find($compareId) : $this->previousRevision($id, $revisionId);
+        if ($other !== null && !$this->isBlockRevision($other, $id)) {
+            $other = null;
+        }
+        // A draft is always the "after" side (so Preview shows the draft); otherwise the older revision is
+        // the "before" side, whatever the order of the two ids in the URL.
+        [$revision, $other] = $this->revisionComparator->orderPair($revision, $other);
+
+        $after = $this->revisionSnapshot($revision);
+        $before = $other !== null ? $this->revisionSnapshot($other) : null;
+        $contents = $this->revisionComparator->contents($before ?? [], $after);
+        if ($before !== null) {
+            $contents = array_values(array_filter($contents, static fn (array $entry): bool => $entry['changed']));
+        }
+
+        return $this->render('@Modules/everblock/templates/admin/revision.html.twig', $this->blockScreenContext(
+            'Ever Block - ' . $this->transAdmin('Revision'),
+            [
+                'block_id' => $id,
+                'revision' => $revision,
+                'other' => $other,
+                'settings_changes' => $before !== null ? $this->revisionComparator->settings($before, $after) : [],
+                'content_changes' => $contents,
+                'block_exists' => $this->blockRepository->find($id, $this->shopId()) !== null,
+                'can_restore' => $revision['status'] === 'published'
+                    && (int) $revision['id_everblock_revision'] !== $this->liveRevisionId($id)
+                    && $this->blockRepository->find($id, $this->shopId()) !== null,
+            ]
+        ));
+    }
+
+    /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('update', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('update', request.get('_legacy_controller'))")]
+    public function restoreBlockRevisionAction(int $id, int $revisionId): RedirectResponse
+    {
+        if (!$this->isBlockRevision($this->revisionRepository->find($revisionId), $id)) {
+            $this->addFlash('error', $this->transAdmin('The requested revision could not be found.'));
+
+            return $this->redirectToRoute('admin_everblock_block_history', ['id' => $id]);
+        }
+
+        try {
+            $latestBefore = $this->liveRevisionId($id);
+            $this->revisionRestorer->restore($revisionId, $this->shopId());
+            if ($this->liveRevisionId($id) === $latestBefore) {
+                $this->addFlash('info', $this->transAdmin('This version is already the current one.'));
+            } else {
+                $this->addFlash('success', $this->transAdmin('Revision restored successfully.'));
+            }
+        } catch (\RuntimeException $exception) {
+            $this->addFlash('error', $this->transAdmin('The revision could not be restored.') . ' ' . $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('admin_everblock_block_history', ['id' => $id]);
+    }
+
+    /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('update', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('update', request.get('_legacy_controller'))")]
+    public function publishBlockDraftAction(int $id, Request $request): RedirectResponse
+    {
+        // The draft is looked up by route block and current shop only: no draft id is taken from the request.
+        if ($this->draftManager->current($id, $this->shopId()) === null) {
+            $this->addFlash('error', $this->transAdmin('The requested draft could not be found.'));
+
+            return $this->redirectToRoute('admin_everblock_blocks_edit', ['id' => $id]);
+        }
+
+        try {
+            $this->draftManager->publish($id, $this->shopId(), $request->request->getBoolean('force'));
+            $this->addFlash('success', $this->transAdmin('Draft published successfully.'));
+        } catch (DraftConflictException $exception) {
+            $this->addFlash('warning', $this->transAdmin('The published block changed since this draft was created. Compare both versions before publishing.'));
+
+            return $this->redirectToRoute('admin_everblock_blocks_edit', ['id' => $id, 'draft' => 1]);
+        } catch (\RuntimeException $exception) {
+            $this->addFlash('error', $this->transAdmin('The draft could not be published.') . ' ' . $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('admin_everblock_blocks_edit', ['id' => $id]);
+    }
+
+    /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('update', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('update', request.get('_legacy_controller'))")]
+    public function discardBlockDraftAction(int $id): RedirectResponse
+    {
+        $this->draftManager->discard($id, $this->shopId());
+        $this->addFlash('success', $this->transAdmin('Draft deleted.'));
+
+        return $this->redirectToRoute('admin_everblock_blocks_edit', ['id' => $id]);
+    }
+
+    /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('read', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('read', request.get('_legacy_controller'))")]
+    public function deletedBlocksAction(): Response
+    {
+        // Expired deleted blocks are purged on opening, in addition to the purgeRevisions cron action.
+        $this->revisionRestorer->purgeExpiredDeleted();
+
+        return $this->render('@Modules/everblock/templates/admin/deleted_blocks.html.twig', $this->blockScreenContext(
+            'Ever Block - ' . $this->transAdmin('Deleted blocks'),
+            [
+                'deleted_blocks' => $this->revisionRepository->listDeleted(
+                    RevisionRecorder::ENTITY_BLOCK,
+                    $this->shopId(),
+                    $this->revisionRestorer->deletedDays()
+                ),
+                'retention_days' => $this->revisionRestorer->deletedDays(),
+            ]
+        ));
+    }
+
+    /**
+     * @\PrestaShopBundle\Security\Annotation\AdminSecurity("is_granted('create', request.get('_legacy_controller'))")
+     */
+    #[AdminSecurity("is_granted('create', request.get('_legacy_controller'))")]
+    public function restoreDeletedBlockAction(int $id): RedirectResponse
+    {
+        try {
+            $this->revisionRestorer->restoreDeleted($id, $this->shopId());
+            $this->addFlash('success', $this->transAdmin('Block restored successfully.'));
+
+            return $this->redirectToRoute('admin_everblock_blocks_edit', ['id' => $id]);
+        } catch (\RuntimeException $exception) {
+            $this->addFlash('error', $this->transAdmin('The block could not be restored.') . ' ' . $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('admin_everblock_blocks_deleted');
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     *
+     * @return array<string, mixed>
+     */
+    private function blockScreenContext(string $title, array $parameters): array
+    {
+        return $parameters + [
+            'layoutTitle' => $title,
+            'section' => 'blocks',
+            'config' => $this->config('blocks'),
+            'sections' => self::SECTION_CONFIG,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $revision
+     *
+     * @return array<string, mixed> state of the revision, without the draft bookkeeping key
+     */
+    private function revisionSnapshot(array $revision): array
+    {
+        $snapshot = BlockSnapshot::decode((string) $revision['data'], (int) $revision['data_version']);
+        unset($snapshot[DraftManager::BASE_KEY]);
+
+        return $snapshot;
+    }
+
+    /**
+     * @param array<string, mixed>|null $revision
+     */
+    private function isBlockRevision(?array $revision, int $blockId): bool
+    {
+        return $revision !== null
+            && $revision['entity_type'] === RevisionRecorder::ENTITY_BLOCK
+            && (int) $revision['entity_id'] === $blockId
+            && (int) $revision['id_shop'] === $this->shopId();
+    }
+
+    /**
+     * Identifiant de la derniere version publiee du bloc (celle qui est en ligne), 0 si aucune.
+     */
+    private function liveRevisionId(int $blockId): int
+    {
+        $latest = $this->revisionRepository->latest(RevisionRecorder::ENTITY_BLOCK, $blockId, $this->shopId(), 'published');
+
+        return $latest === null ? 0 : (int) $latest['id_everblock_revision'];
+    }
+
+    /**
+     * Version non brouillon qui precede $revisionId pour ce bloc dans la boutique courante.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function previousRevision(int $blockId, int $revisionId): ?array
+    {
+        foreach ($this->revisionRepository->listFor(RevisionRecorder::ENTITY_BLOCK, $blockId, $this->shopId(), 500) as $row) {
+            if ((int) $row['id_everblock_revision'] < $revisionId && $row['status'] !== 'draft') {
+                return $this->revisionRepository->find((int) $row['id_everblock_revision']);
+            }
+        }
+
+        return null;
     }
 
     private function clearBlockCache(?int $blockId = null, ?int $hookId = null): void

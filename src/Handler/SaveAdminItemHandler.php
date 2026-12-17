@@ -12,6 +12,7 @@ use Everblock\Tools\Repository\BlockRepository;
 use Everblock\Tools\Repository\HookRepository;
 use Everblock\Tools\Repository\PageRepository;
 use Everblock\Tools\Repository\ShortcodeRepository;
+use Everblock\Tools\Revision\HookRegistrar;
 use Everblock\Tools\Service\EverblockCache;
 use Everblock\Tools\Service\EverblockTools;
 
@@ -48,12 +49,27 @@ final class SaveAdminItemHandler
 
     private function saveBlock(SaveAdminItemCommand $command): int
     {
-        $block = $command->id ? $this->blockRepository->find($command->id, $command->shopId) : new Block();
-        $block ??= new Block();
-        $data = $command->data;
-        $block->id = $command->id;
-        $block->id_everblock = $command->id;
-        $block->id_shop = $command->shopId;
+        $existing = $command->id ? $this->blockRepository->find($command->id, $command->shopId) : null;
+        $block = self::blockFromFormData($existing, $command->id, $command->shopId, $command->data, $command->languages);
+
+        $id = $this->blockRepository->save($block, $command->languages);
+        HookRegistrar::register((int) $block->id_hook);
+
+        return $id;
+    }
+
+    /**
+     * Construit le bloc a enregistrer (ou a mettre en brouillon) a partir des donnees du formulaire.
+     *
+     * @param array<string, mixed> $data
+     * @param array<int, array<string, mixed>> $languages
+     */
+    public static function blockFromFormData(?Block $existing, ?int $id, int $shopId, array $data, array $languages): Block
+    {
+        $block = $existing ?? new Block();
+        $block->id = $id;
+        $block->id_everblock = $id;
+        $block->id_shop = $shopId;
         $block->name = (string) ($data['name'] ?? '');
         $block->id_hook = (int) ($data['id_hook'] ?? 0);
         foreach (['only_home', 'only_category', 'only_category_product', 'only_manufacturer', 'only_supplier', 'only_cms_category', 'obfuscate_link', 'add_container', 'lazyload', 'modal', 'active'] as $boolField) {
@@ -69,13 +85,10 @@ final class SaveAdminItemHandler
             $value = $data[$field] ?? null;
             $block->{$field} = $value !== null && $value !== '' ? (string) $value : null;
         }
-        $block->content = $this->localized($data, 'content', $command->languages, true);
-        $block->custom_code = $this->localized($data, 'custom_code', $command->languages, true);
+        $block->content = self::localizedValues($data, 'content', $languages, true);
+        $block->custom_code = self::localizedValues($data, 'custom_code', $languages, true);
 
-        $id = $this->blockRepository->save($block, $command->languages);
-        $this->registerModuleInHook((int) $block->id_hook);
-
-        return $id;
+        return $block;
     }
 
     private function saveShortcode(SaveAdminItemCommand $command): int
@@ -123,6 +136,11 @@ final class SaveAdminItemHandler
     }
 
     private function localized(array $data, string $field, array $languages, bool $convertImages = false): array
+    {
+        return self::localizedValues($data, $field, $languages, $convertImages);
+    }
+
+    private static function localizedValues(array $data, string $field, array $languages, bool $convertImages = false): array
     {
         $values = [];
         foreach ($languages as $language) {
@@ -194,24 +212,5 @@ final class SaveAdminItemHandler
                 EverblockCache::cacheDropByPattern('EverblockPage_countPages_' . $langId . '_' . $command->shopId . '_');
             }
         }
-    }
-
-    private function registerModuleInHook(int $hookId): void
-    {
-        if ($hookId <= 0) {
-            return;
-        }
-
-        $hookName = \Hook::getNameById($hookId);
-        if (!$hookName || !\Validate::isHookName($hookName)) {
-            return;
-        }
-
-        $module = \Module::getInstanceByName('everblock');
-        if (!$module instanceof \Module || $module->isRegisteredInHook($hookName)) {
-            return;
-        }
-
-        $module->registerHook($hookName);
     }
 }

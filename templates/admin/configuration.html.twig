@@ -31,6 +31,52 @@
       </div>
     </div>
 
+    {% if inactive_referenced_blocks is null %}
+      <p class="mb-3">
+        <a class="btn btn-outline-secondary" href="{{ path('admin_everblock_configuration', {audit_inactive: 1}) }}">
+          <i class="material-icons">search</i>
+          {{ 'Find inactive blocks included elsewhere'|trans({}, 'Modules.Everblock.Admin') }}
+        </a>
+      </p>
+    {% elseif inactive_referenced_blocks|length == 0 %}
+      <div class="alert alert-info">{{ 'No inactive block is included elsewhere.'|trans({}, 'Modules.Everblock.Admin') }}</div>
+    {% else %}
+      <div class="card everblock-config-panel mb-3" id="everblock-inactive-referenced-blocks">
+        <div class="card-header">
+          <strong>{{ 'Inactive blocks included elsewhere'|trans({}, 'Modules.Everblock.Admin') }}</strong>
+        </div>
+        <div class="card-body">
+          <p class="text-muted">{{ 'These blocks are disabled but called by an [everblock N] shortcode, which displays nothing. Converting a block makes it a reusable block (no hook) and enables it, so the shortcode displays it.'|trans({}, 'Modules.Everblock.Admin') }}</p>
+          <table class="table table-striped mb-0">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>{{ 'Name'|trans({}, 'Modules.Everblock.Admin') }}</th>
+                <th>{{ 'Found in'|trans({}, 'Modules.Everblock.Admin') }}</th>
+                <th class="text-right">{{ 'Actions'|trans({}, 'Admin.Global') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in inactive_referenced_blocks %}
+                <tr>
+                  <td>{{ item.id }}</td>
+                  <td>{{ item.name }}</td>
+                  <td>{{ item.references|join(', ') }}</td>
+                  <td class="text-right">
+                    <form method="post" action="{{ path('admin_everblock_block_make_reusable', {id: item.id}) }}" class="d-inline">
+                      <button type="submit" class="btn btn-sm btn-primary">
+                        {{ 'Convert to an active reusable block'|trans({}, 'Modules.Everblock.Admin') }}
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {% endif %}
+
     {{ form_start(configuration_form, {
       action: path('admin_everblock_configuration'),
       attr: {

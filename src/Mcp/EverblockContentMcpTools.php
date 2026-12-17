@@ -672,6 +672,20 @@ final class EverblockContentMcpTools
             return ['dryRun' => true, 'fields' => count($plan), 'occurrences' => $total, 'items' => $items];
         }
 
+        // Ecriture en SQL direct : une version avant et une version apres pour chaque bloc touche.
+        $blockIds = array_values(array_unique(array_map(
+            static fn (array $m): int => (int) $m['id'],
+            array_filter($plan, static fn (array $m): bool => $m['scope'] === 'blocks')
+        )));
+        $recorder = $blockIds !== [] ? RepositoryProvider::get('everblock.repository.block')->revisionRecorder() : null;
+        try {
+            foreach ($blockIds as $blockId) {
+                $recorder->recordBlock($blockId, 'published', 'replace');
+            }
+        } catch (\Throwable $exception) {
+            throw new PsMcpToolCallException('Remplacement annulé : ' . $exception->getMessage());
+        }
+
         $db = \Db::getInstance();
         $products = [];
         $db->execute('START TRANSACTION');
@@ -691,6 +705,14 @@ final class EverblockContentMcpTools
         } catch (\Throwable $exception) {
             $db->execute('ROLLBACK');
             throw new PsMcpToolCallException('Remplacement annulé : ' . $exception->getMessage());
+        }
+        try {
+            foreach ($blockIds as $blockId) {
+                $recorder->recordBlock($blockId, 'published', 'replace');
+            }
+        } catch (\Throwable $exception) {
+            EverblockCache::clearAllModuleCache();
+            throw new PsMcpToolCallException('Remplacement effectué mais version non enregistrée : ' . $exception->getMessage());
         }
         EverblockCache::clearAllModuleCache();
         $this->purgeProductPages($products);

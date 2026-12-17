@@ -8,6 +8,7 @@ use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\FileType;
+use Symfony\Component\Form\Extension\Core\Type\IntegerType;
 use Symfony\Component\Form\Extension\Core\Type\PasswordType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
@@ -29,6 +30,7 @@ final class EverblockConfigurationType extends AbstractType
             'files' => 'Gestionnaire de fichiers',
             'flags' => 'Flags',
             'pages' => 'Pages',
+            'forms' => 'Forms',
         ];
 
         if ($hasStores) {
@@ -54,6 +56,8 @@ final class EverblockConfigurationType extends AbstractType
                 'EVERPSCSS_P_LLOREM_NUMBER',
                 'EVERPSCSS_S_LLOREM_NUMBER',
                 'EVERPS_TAB_NB',
+                'EVERBLOCK_REVISION_LIMIT',
+                'EVERBLOCK_REVISION_DELETED_DAYS',
             ],
             'meta_tools' => [
                 'EVERINSTA_ACCESS_TOKEN',
@@ -108,6 +112,16 @@ final class EverblockConfigurationType extends AbstractType
             'pages' => [
                 'EVERBLOCK_PAGES_BASE_URL',
                 'EVERBLOCK_PAGES_PER_PAGE',
+            ],
+            'forms' => [
+                'EVERBLOCK_FORM_STORE',
+                'EVERBLOCK_FORM_RETENTION_DAYS',
+                'EVERBLOCK_FORM_HONEYPOT',
+                'EVERBLOCK_FORM_MIN_DELAY',
+                'EVERBLOCK_FORM_MIN_DELAY_SECONDS',
+                'EVERBLOCK_FORM_RATE_LIMIT',
+                'EVERBLOCK_FORM_RATE_LIMIT_MAX',
+                'EVERBLOCK_FORM_RATE_LIMIT_WINDOW',
             ],
             'holiday' => [],
             'cron' => [],
@@ -184,6 +198,7 @@ final class EverblockConfigurationType extends AbstractType
             'files' => 'Import product tab data from an Excel file.',
             'flags' => 'Configure product flags, feature colors and sold-out display colors.',
             'pages' => 'Configure guide front-office route base and pagination.',
+            'forms' => 'Keep contact form submissions in the back office and protect the forms against spam. Submissions are listed in the Forms menu.',
             'holiday' => 'Override holiday opening hours per store.',
             'cron' => 'Use these secure URLs to run Everblock maintenance tasks from cron.',
         ];
@@ -267,10 +282,46 @@ final class EverblockConfigurationType extends AbstractType
                 'label' => 'Number of tabs for the product page',
                 'required' => false,
             ])
+            ->add('EVERBLOCK_REVISION_LIMIT', IntegerType::class, [
+                'label' => 'Versions kept per block (0 = unlimited)',
+                'required' => false,
+                'attr' => ['min' => 0],
+            ])
+            ->add('EVERBLOCK_REVISION_DELETED_DAYS', IntegerType::class, [
+                'label' => 'Days to keep the history of a deleted block (0 = forever)',
+                'required' => false,
+                'attr' => ['min' => 0],
+            ])
+            ->add('EVERBLOCK_FORM_RETENTION_DAYS', IntegerType::class, [
+                'label' => 'Days to keep stored form submissions (0 = forever)',
+                'required' => false,
+                'attr' => ['min' => 0],
+                'help' => 'Older submissions are removed by the purgeFormSubmissions cron task.',
+            ])
+            ->add('EVERBLOCK_FORM_MIN_DELAY_SECONDS', IntegerType::class, [
+                'label' => 'Minimum seconds between the display and the sending of a form',
+                'required' => false,
+                'attr' => ['min' => 0],
+            ])
+            ->add('EVERBLOCK_FORM_RATE_LIMIT_MAX', IntegerType::class, [
+                'label' => 'Maximum sendings per IP address in the window',
+                'required' => false,
+                'attr' => ['min' => 0],
+            ])
+            ->add('EVERBLOCK_FORM_RATE_LIMIT_WINDOW', IntegerType::class, [
+                'label' => 'Rate limit window in seconds',
+                'required' => false,
+                'attr' => ['min' => 0],
+            ])
             ->add('EVERINSTA_ACCESS_TOKEN', TextType::class, [
                 'label' => 'Instagram access token',
                 'required' => false,
             ]);
+
+        $this->addSwitch($builder, 'EVERBLOCK_FORM_STORE', 'Keep form submissions in the back office');
+        $this->addSwitch($builder, 'EVERBLOCK_FORM_HONEYPOT', 'Hidden trap field against bots');
+        $this->addSwitch($builder, 'EVERBLOCK_FORM_MIN_DELAY', 'Refuse forms sent too quickly');
+        $this->addSwitch($builder, 'EVERBLOCK_FORM_RATE_LIMIT', 'Limit the number of sendings per IP address');
 
         if ($options['has_instagram_token']) {
             $builder

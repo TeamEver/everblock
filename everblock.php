@@ -71,6 +71,9 @@ everblockRegisterLegacyAlias(\Everblock\Tools\Entity\Modal::class, 'EverblockMod
 everblockRegisterLegacyAlias(\Everblock\Tools\Entity\Page::class, 'EverblockPage', 'src/Entity/Page.php');
 
 use Everblock\Tools\Checkout\EverblockCheckoutStep;
+use Everblock\Tools\ContactForm\GdprBridge;
+use Everblock\Tools\ContactForm\SubmissionRepository;
+use Everblock\Tools\Repository\RepositoryProvider;
 use Everblock\Tools\Service\AdminTwigRenderer;
 use Everblock\Tools\Service\EverblockCache;
 use Everblock\Tools\Service\EverblockCustomerLoginToken;
@@ -91,6 +94,19 @@ class Everblock extends Module
 
     /** Configuration key holding the random cron secret (shop independent). */
     public const CRON_TOKEN_CONFIG_KEY = 'EVERBLOCK_CRON_TOKEN';
+    /** Revision retention settings and the value used when they are missing or left empty. */
+    private const REVISION_SETTING_DEFAULTS = [
+        'EVERBLOCK_REVISION_LIMIT' => 50,
+        'EVERBLOCK_REVISION_DELETED_DAYS' => 30,
+    ];
+
+    /** Contact form settings that are on/off switches (the others are integers >= 0). */
+    private const FORM_SWITCH_SETTINGS = [
+        'EVERBLOCK_FORM_STORE',
+        'EVERBLOCK_FORM_HONEYPOT',
+        'EVERBLOCK_FORM_MIN_DELAY',
+        'EVERBLOCK_FORM_RATE_LIMIT',
+    ];
 
     private $postErrors = [];
     private $postSuccess = [];
@@ -109,6 +125,8 @@ class Everblock extends Module
         'droplogs',
         'refreshtokens',
         'fetchwordpressposts',
+        'purgeRevisions',
+        'purgeFormSubmissions',
     ];
     private $bypassedControllers = [
         'hookDisplayInvoiceLegalFreeText',
@@ -122,7 +140,7 @@ class Everblock extends Module
     {
         $this->name = 'everblock';
         $this->tab = 'front_office_features';
-        $this->version = '9.0.11';
+        $this->version = '9.2.0';
         $this->author = 'Team Ever';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -239,7 +257,12 @@ class Everblock extends Module
             ['EVERBLOCK_GOOGLE_REVIEWS_CTA_URL', ''],
             ['EVERBLOCK_PAGES_BASE_URL', 'guide'],
             ['EVERBLOCK_PAGES_PER_PAGE', 9],
+            ['EVERBLOCK_REVISION_LIMIT', 50],
+            ['EVERBLOCK_REVISION_DELETED_DAYS', 30],
         ];
+        foreach (EverblockTools::FORM_SETTING_DEFAULTS as $formKey => $formDefault) {
+            $configuration[] = [$formKey, $formDefault];
+        }
 
         foreach ($configuration as $item) {
             $autoload = $item[2] ?? false;
@@ -259,10 +282,14 @@ class Everblock extends Module
         return $this->refreshTranslations();
     }
 
-    public function refreshTranslations(?int $idLang = null): bool
+    /**
+     * @param bool $insertOnly true: only add the missing translation rows, never overwrite one that
+     *                         exists (upgrades: a merchant may have edited a translation since)
+     */
+    public function refreshTranslations(?int $idLang = null, bool $insertOnly = false): bool
     {
         try {
-            $this->importLegacyTranslations($idLang);
+            $this->importLegacyTranslations($idLang, $insertOnly);
         } catch (Throwable $exception) {
             PrestaShopLogger::addLog('Everblock translations import failed: ' . $exception->getMessage(), 2);
         }
@@ -315,6 +342,9 @@ class Everblock extends Module
             'actionAdminControllerSetMedia',
             'actionObjectLanguageAddAfter',
             'moduleRoutes',
+            'registerGDPRConsent',
+            'actionDeleteGDPRCustomer',
+            'actionExportGDPRData',
         ];
 
         foreach ($hooksToRegister as $hookName) {
@@ -621,6 +651,7 @@ class Everblock extends Module
             ['AdminEverBlockShortcode', 'AdminEverBlockParent', $this->l('Shortcodes'), 'admin_everblock_shortcodes'],
             ['AdminEverBlockShortcodeDocumentation', 'AdminEverBlockParent', $this->l('Shortcode documentation'), 'admin_everblock_shortcodes_documentation'],
             ['AdminEverBlockPage', 'AdminEverBlockParent', $this->l('Pages'), 'admin_everblock_pages'],
+            ['AdminEverBlockForm', 'AdminEverBlockParent', $this->l('Forms'), 'admin_everblock_forms'],
         ];
 
         foreach ($tabs as $tab) {
@@ -682,6 +713,11 @@ class Everblock extends Module
         Configuration::deleteByName('EVERBLOCK_GOOGLE_REVIEWS_CTA_URL');
         Configuration::deleteByName('EVERBLOCK_PAGES_BASE_URL');
         Configuration::deleteByName('EVERBLOCK_PAGES_PER_PAGE');
+        Configuration::deleteByName('EVERBLOCK_REVISION_LIMIT');
+        Configuration::deleteByName('EVERBLOCK_REVISION_DELETED_DAYS');
+        foreach (array_keys(EverblockTools::FORM_SETTING_DEFAULTS) as $formSetting) {
+            Configuration::deleteByName($formSetting);
+        }
         Configuration::deleteByName('EVERBLOCK_ENV_CHECKED');
         Configuration::deleteByName('EVERBLOCK_CACHE_GENERATION');
         Configuration::deleteByName(EverblockCustomerLoginToken::CONFIG_SECRET);
@@ -695,6 +731,7 @@ class Everblock extends Module
             && $this->uninstallModuleTab('AdminEverBlockShortcode')
             && $this->uninstallModuleTab('AdminEverBlockShortcodeDocumentation')
             && $this->uninstallModuleTab('AdminEverBlockPage')
+            && $this->uninstallModuleTab('AdminEverBlockForm')
             && $this->uninstallModuleTab('AdminEverBlockParent'));
 
 
@@ -745,7 +782,7 @@ class Everblock extends Module
         $this->refreshTranslations();
     }
 
-    private function importLegacyTranslations(?int $idLang = null)
+    private function importLegacyTranslations(?int $idLang = null, bool $insertOnly = false)
     {
         $legacyDir = dirname(__FILE__) . '/translations';
 
@@ -793,7 +830,8 @@ class Everblock extends Module
                     (int) $language['id_lang'],
                     $domain,
                     $source,
-                    $translatedValue
+                    $translatedValue,
+                    $insertOnly
                 );
             }
         }
@@ -911,7 +949,7 @@ class Everblock extends Module
         return sprintf('Modules.%s.%s', Tools::ucfirst($this->name), $this->normalizeDomainKey($domainKey));
     }
 
-    private function upsertTranslation($idLang, $domain, $source, $translation)
+    private function upsertTranslation($idLang, $domain, $source, $translation, bool $insertOnly = false)
     {
         $db = Db::getInstance();
         $where = '`id_lang` = ' . (int) $idLang
@@ -923,6 +961,9 @@ class Everblock extends Module
         );
 
         if ($idTranslation > 0) {
+            if ($insertOnly) {
+                return;
+            }
             $db->update(
                 'translation',
                 ['translation' => pSQL($translation, true)],
@@ -939,6 +980,14 @@ class Everblock extends Module
             'translation' => pSQL($translation, true),
             'theme' => '',
         ], false, true, Db::INSERT);
+    }
+
+    /**
+     * Cree l'onglet Formulaires (utilise par upgrade/upgrade-9.2.0.php).
+     */
+    public function installFormsTab(): bool
+    {
+        return $this->installModuleTab('AdminEverBlockForm', 'AdminEverBlockParent', $this->l('Forms'), 'admin_everblock_forms');
     }
 
     private function installModuleTab(string $className, string $parentClassName, string $name, ?string $routeName = null): bool
@@ -1724,6 +1773,34 @@ class Everblock extends Module
         $this->emptyAllCache();
     }
 
+    /**
+     * Revision retention setting shown in the configuration form: the default when the key is missing
+     * (files deployed before the 9.1.0 upgrade) or empty, never a misleading 0 (which means unlimited).
+     */
+    private function getRevisionSettingValue(string $key): int
+    {
+        $value = Configuration::get($key);
+        if ($value === false || trim((string) $value) === '') {
+            return self::REVISION_SETTING_DEFAULTS[$key];
+        }
+
+        return (int) $value;
+    }
+
+    /**
+     * Contact form setting shown in the configuration form: the default when the key is missing
+     * (files deployed before the 9.2.0 upgrade) or empty.
+     */
+    private function getFormSettingValue(string $key): int
+    {
+        $value = Configuration::get($key);
+        if ($value === false || trim((string) $value) === '') {
+            return EverblockTools::FORM_SETTING_DEFAULTS[$key];
+        }
+
+        return (int) $value;
+    }
+
     private function renderAdminTwig(string $template, array $parameters = []): string
     {
         try {
@@ -2182,9 +2259,14 @@ class Everblock extends Module
             'EVER_TAB_CONTENT' => $this->getConfigInMultipleLangs('EVER_TAB_CONTENT'),
             'EVER_TAB_TITLE' => $this->getConfigInMultipleLangs('EVER_TAB_TITLE'),
             'EVERPS_TAB_NB' => Configuration::get('EVERPS_TAB_NB'),
+            'EVERBLOCK_REVISION_LIMIT' => $this->getRevisionSettingValue('EVERBLOCK_REVISION_LIMIT'),
+            'EVERBLOCK_REVISION_DELETED_DAYS' => $this->getRevisionSettingValue('EVERBLOCK_REVISION_DELETED_DAYS'),
             'EVERPS_FLAG_NB' => Configuration::get('EVERPS_FLAG_NB'),
             'TABS_FILE' => '',
         ];
+        foreach (array_keys(EverblockTools::FORM_SETTING_DEFAULTS) as $formSetting) {
+            $configData[$formSetting] = $this->getFormSettingValue($formSetting);
+        }
         $stores = Store::getStores((int) $this->context->language->id);
         $holidays = EverblockTools::getFrenchHolidays((int) date('Y'));
         foreach ($stores as $store) {
@@ -2266,6 +2348,40 @@ class Everblock extends Module
                 $this->postErrors[] = $this->l(
                     'Error : The field "Number of tabs" is not valid'
                 );
+            }
+            if (Tools::getIsset('EVERBLOCK_REVISION_LIMIT')
+                && trim((string) Tools::getValue('EVERBLOCK_REVISION_LIMIT')) !== ''
+                && !Validate::isUnsignedInt(Tools::getValue('EVERBLOCK_REVISION_LIMIT'))
+            ) {
+                $this->postErrors[] = $this->l(
+                    'Error : The field "Versions kept per block" must be an integer greater than or equal to 0'
+                );
+            }
+            if (Tools::getIsset('EVERBLOCK_REVISION_DELETED_DAYS')
+                && trim((string) Tools::getValue('EVERBLOCK_REVISION_DELETED_DAYS')) !== ''
+                && !Validate::isUnsignedInt(Tools::getValue('EVERBLOCK_REVISION_DELETED_DAYS'))
+            ) {
+                $this->postErrors[] = $this->l(
+                    'Error : The field "Days to keep deleted block history" must be an integer greater than or equal to 0'
+                );
+            }
+            $formSettingErrors = [
+                'EVERBLOCK_FORM_STORE' => $this->l('Error : The field "Keep form submissions in the back office" must be an integer greater than or equal to 0'),
+                'EVERBLOCK_FORM_RETENTION_DAYS' => $this->l('Error : The field "Days to keep stored form submissions" must be an integer greater than or equal to 0'),
+                'EVERBLOCK_FORM_HONEYPOT' => $this->l('Error : The field "Hidden trap field against bots" must be an integer greater than or equal to 0'),
+                'EVERBLOCK_FORM_MIN_DELAY' => $this->l('Error : The field "Refuse forms sent too quickly" must be an integer greater than or equal to 0'),
+                'EVERBLOCK_FORM_MIN_DELAY_SECONDS' => $this->l('Error : The field "Minimum seconds between the display and the sending of a form" must be an integer greater than or equal to 0'),
+                'EVERBLOCK_FORM_RATE_LIMIT' => $this->l('Error : The field "Limit the number of sendings per IP address" must be an integer greater than or equal to 0'),
+                'EVERBLOCK_FORM_RATE_LIMIT_MAX' => $this->l('Error : The field "Maximum sendings per IP address in the window" must be an integer greater than or equal to 0'),
+                'EVERBLOCK_FORM_RATE_LIMIT_WINDOW' => $this->l('Error : The field "Rate limit window in seconds" must be an integer greater than or equal to 0'),
+            ];
+            foreach ($formSettingErrors as $formSetting => $formSettingError) {
+                if (Tools::getIsset($formSetting)
+                    && trim((string) Tools::getValue($formSetting)) !== ''
+                    && !Validate::isUnsignedInt(Tools::getValue($formSetting))
+                ) {
+                    $this->postErrors[] = $formSettingError;
+                }
             }
             if (Tools::getValue('EVERBLOCK_TINYMCE')
                 && !Validate::isBool(Tools::getValue('EVERBLOCK_TINYMCE'))
@@ -2712,6 +2828,27 @@ class Everblock extends Module
             'EVERPS_TAB_NB',
             Tools::getValue('EVERPS_TAB_NB')
         );
+        foreach (self::REVISION_SETTING_DEFAULTS as $revisionSetting => $revisionDefault) {
+            if (Tools::getIsset($revisionSetting)) {
+                // An emptied field restores the default instead of meaning 0 (unlimited).
+                $submitted = trim((string) Tools::getValue($revisionSetting));
+                Configuration::updateValue($revisionSetting, $submitted === '' ? $revisionDefault : max(0, (int) $submitted));
+            }
+        }
+        foreach (EverblockTools::FORM_SETTING_DEFAULTS as $formSetting => $formDefault) {
+            if (Tools::getIsset($formSetting)) {
+                // An emptied field restores the default instead of meaning 0 (keep forever, no delay...).
+                $submitted = trim((string) Tools::getValue($formSetting));
+                if ($submitted === '') {
+                    $value = $formDefault;
+                } elseif (in_array($formSetting, self::FORM_SWITCH_SETTINGS, true)) {
+                    $value = (int) ((int) $submitted > 0);
+                } else {
+                    $value = max(0, (int) $submitted);
+                }
+                Configuration::updateValue($formSetting, $value);
+            }
+        }
         Configuration::updateValue(
             'EVERPS_FLAG_NB',
             Tools::getValue('EVERPS_FLAG_NB')
@@ -2843,6 +2980,42 @@ class Everblock extends Module
     {
         EverblockCache::clearAllModuleCache();
         $this->postSuccess[] = $this->l('Everblock cache has been cleared');
+    }
+
+    /**
+     * psgdpr lists the modules that manage consent: nothing to render here.
+     */
+    public function hookRegisterGDPRConsent(): string
+    {
+        return '';
+    }
+
+    /**
+     * psgdpr erasure request: deletes the stored form submissions containing the customer's address.
+     *
+     * @param array|string $customer
+     */
+    public function hookActionDeleteGDPRCustomer($customer)
+    {
+        return $this->gdprBridge()->delete($customer);
+    }
+
+    /**
+     * psgdpr export request: the stored form submissions containing the customer's address.
+     *
+     * @param array|string $customer
+     */
+    public function hookActionExportGDPRData($customer)
+    {
+        return $this->gdprBridge()->export($customer);
+    }
+
+    private function gdprBridge(): GdprBridge
+    {
+        return new GdprBridge(new SubmissionRepository(
+            RepositoryProvider::connection(),
+            RepositoryProvider::databasePrefix()
+        ));
     }
 
     public function hookActionAdminControllerSetMedia()
@@ -4261,6 +4434,15 @@ class Everblock extends Module
             (int) $context->shop->id
         );
         $isPreview = isset($args[0]['everblock_preview']) && (bool) $args[0]['everblock_preview'];
+        if ($isPreview && ($args[0]['everblock_preview_block'] ?? null) instanceof EverBlockClass) {
+            // Preview of a draft or of an old revision: that state replaces the stored row.
+            $everblock = $this->withPreviewedBlock(
+                (array) $everblock,
+                $args[0]['everblock_preview_block'],
+                (int) $id_hook,
+                (int) $context->language->id
+            );
+        }
         $isBypassed = in_array($method, $this->bypassedControllers, true);
         // Shared with controllers/front/modal.php so both apply the very same rule.
         $customerGroups = EverBlockClass::resolveCustomerGroups($context);
@@ -4428,6 +4610,27 @@ class Everblock extends Module
         );
 
         return $this->renderCachedBlockItems($currentBlock, $method, $hookName, $args, $context, $idObj, $position, $isPreview, $isBypassed);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $rows blocks of the hook, as returned by EverBlockClass::getBlocks()
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function withPreviewedBlock(array $rows, EverBlockClass $previewed, int $idHook, int $idLang): array
+    {
+        $previewedId = (int) ($previewed->id_everblock ?? $previewed->id);
+        $rows = array_values(array_filter($rows, static function ($row) use ($previewedId) {
+            return (int) ($row['id_everblock'] ?? 0) !== $previewedId;
+        }));
+        if ((int) $previewed->id_hook === $idHook) {
+            $rows[] = $previewed->toRenderRow($idLang);
+            usort($rows, static function ($a, $b) {
+                return (int) $a['position'] <=> (int) $b['position'];
+            });
+        }
+
+        return $rows;
     }
 
     private function renderCachedBlockItems(array $items, string $method, string $hookName, array $args, Context $context, int $idObj, ?int $position, bool $isPreview, bool $isBypassed): string

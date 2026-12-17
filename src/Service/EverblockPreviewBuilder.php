@@ -58,14 +58,21 @@ class EverblockPreviewBuilder
         $this->context = $context;
     }
 
-    public function buildPreview(EverBlockClass $block, array $params): array
+    /**
+     * @param EverBlockClass|null $rendered when set, this in-memory state of the block (a draft or an
+     *                                      old revision) is rendered in place of the row stored in database
+     */
+    public function buildPreview(EverBlockClass $block, array $params, ?EverBlockClass $rendered = null): array
     {
         $contextSnapshot = $this->snapshotContext($this->context);
         $globalsSnapshot = $this->snapshotGlobals();
         $this->snapshotShopContext();
 
         try {
-            $hookName = Hook::getNameById((int) $block->id_hook);
+            // A draft or an old revision may move the block to another hook or change its groups:
+            // the previewed state, not the live row, decides what is rendered and reported.
+            $subject = $rendered ?? $block;
+            $hookName = Hook::getNameById((int) $subject->id_hook);
             if (!$hookName) {
                 throw new Exception($this->module->l('This block cannot be previewed because the associated hook is missing.'));
             }
@@ -74,7 +81,7 @@ class EverblockPreviewBuilder
             $this->prepareLanguage($params);
             $this->prepareCurrency($params);
 
-            $previewCustomer = $this->prepareCustomer($block, $params);
+            $previewCustomer = $this->prepareCustomer($subject, $params);
             $controller = $this->prepareController($params);
             $params['controller'] = $controller->php_self;
 
@@ -86,12 +93,13 @@ class EverblockPreviewBuilder
             $arguments = [[
                 'everblock_preview' => true,
                 'position' => isset($params['position']) ? (int) $params['position'] : null,
+                'everblock_preview_block' => $rendered,
             ] + $params];
 
             $html = $this->module->everHook($methodName, $arguments);
             $html = $this->renderShortcodesForPreview((string) $html);
 
-            $groupIds = $this->resolveGroupIds($block, $previewCustomer);
+            $groupIds = $this->resolveGroupIds($subject, $previewCustomer);
             $groupLabels = $this->resolveGroupLabels($groupIds, (int) $this->context->language->id);
 
             return [

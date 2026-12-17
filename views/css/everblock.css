@@ -1224,3 +1224,13 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* Contact form honeypot: off-screen rather than display:none, which simple bots detect. */
+.everform-hp {
+  position: absolute !important;
+  left: -10000px !important;
+  top: auto !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+}

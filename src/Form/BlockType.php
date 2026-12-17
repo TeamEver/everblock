@@ -82,7 +82,7 @@ final class BlockType extends AbstractType
     {
         $descriptions = [
             'name' => 'Internal block name used only in the back office to identify this block quickly.',
-            'id_hook' => 'Display hook where the block will be rendered. Only display hooks are listed.',
+            'id_hook' => 'Display hook where the block will be rendered. Only display hooks are listed. Choose "None" for a reusable block: it is displayed nowhere by itself and is included with [everblock N] when it is active.',
             'active' => 'Enable or disable this block without deleting its content or targeting rules.',
             'only_home' => 'Restrict this block to the homepage. Do not combine with category-only targeting.',
             'only_category' => 'Restrict this block to category pages. Use the category selector below to narrow the scope.',

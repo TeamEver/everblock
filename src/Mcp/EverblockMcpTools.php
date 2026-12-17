@@ -21,6 +21,8 @@ declare(strict_types=1);
 
 namespace Everblock\Tools\Mcp;
 
+use Everblock\Tools\Revision\RevisionContext;
+use Everblock\Tools\Revision\ReusableBlockAuditor;
 use Everblock\Tools\Command\DeleteAdminItemCommand;
 use Everblock\Tools\Command\SaveAdminItemCommand;
 use Everblock\Tools\Entity\Block;
@@ -93,13 +95,13 @@ final class EverblockMcpTools
     #[PsMcpTool(
         name: 'blocks_list',
         title: 'Ever Block : blocs HTML',
-        description: 'Liste paginée des blocs HTML de la boutique : hook, position, statut (en ligne, programmé, expiré, inactif), appareil, dates de publication, extrait du contenu et langues renseignées. Filtres : hook (nom ou ID), statut, texte cherché dans le nom ou le contenu.',
+        description: 'Liste paginée des blocs HTML de la boutique : hook (reusable: true pour un bloc réutilisable sans hook, inclus avec [everblock N]), position, statut (en ligne, programmé, expiré, inactif), appareil, dates de publication, extrait du contenu et langues renseignées. Filtres : hook (nom ou ID), statut, texte cherché dans le nom ou le contenu.',
         annotations: new PsMcpToolAnnotations(readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false),
         meta: ['category' => 'content', 'qcd_permission' => 'AdminEverBlock:read']
     )]
     #[PsMcpSchema(
         properties: [
-            'hook' => ['type' => 'string', 'description' => 'Nom ou ID du hook.'],
+            'hook' => ['type' => 'string', 'description' => 'Nom ou ID du hook ; "none" : seulement les blocs réutilisables (sans hook).'],
             'status' => ['type' => 'string', 'enum' => ['all', 'live', 'scheduled', 'expired', 'inactive'], 'default' => 'all'],
             'search' => ['type' => 'string', 'description' => 'Texte cherché dans le nom ou le contenu (toutes langues).'],
             'lang' => ['type' => 'string', 'description' => 'Langue de l\'extrait : code ISO (fr, en) ou ID. Défaut : langue du contexte.'],
@@ -115,7 +117,7 @@ final class EverblockMcpTools
         $langId = $this->resolveLang($lang);
         $where = ['b.id_shop = ' . $shopId];
         if (trim($hook) !== '') {
-            $where[] = 'b.id_hook = ' . $this->resolveHook($hook)['id_hook'];
+            $where[] = 'b.id_hook = ' . $this->resolveHookId($hook);
         }
         if (trim($search) !== '') {
             $like = pSQL('%' . trim($search) . '%', true);
@@ -144,6 +146,7 @@ final class EverblockMcpTools
                 'id' => (int) $row['id_everblock'],
                 'name' => (string) $row['name'],
                 'hook' => ['id' => (int) $row['id_hook'], 'name' => (string) ($row['hook_name'] ?? '')],
+                'reusable' => (int) $row['id_hook'] === 0,
                 'position' => (int) $row['position'],
                 'status' => $rowStatus,
                 'device' => $this->deviceName((int) $row['device']),
@@ -358,7 +361,7 @@ final class EverblockMcpTools
     #[PsMcpTool(
         name: 'audit',
         title: 'Ever Block : audit des blocs',
-        description: 'Contrôle les blocs de la boutique : actifs expirés, fin de publication dans les N prochains jours, programmés, contenu vide, traductions manquantes, hook absent ou sans le module greffé, shortcodes non reconnus ou retirés ([everfaq]), produits inactifs ou supprimés appelés par [product ...]. Chaque anomalie donne le bloc, le hook et le détail.',
+        description: 'Contrôle les blocs de la boutique : actifs expirés, fin de publication dans les N prochains jours, programmés, contenu vide, traductions manquantes, hook absent ou sans le module greffé (les blocs réutilisables sans hook sont exclus), blocs inactifs appelés par un [everblock N] (inactiveReferencedBlocks), shortcodes non reconnus ou retirés ([everfaq]), produits inactifs ou supprimés appelés par [product ...]. Chaque anomalie donne le bloc, le hook et le détail.',
         annotations: new PsMcpToolAnnotations(readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false),
         meta: ['category' => 'content', 'qcd_permission' => 'AdminEverBlock:read']
     )]
@@ -419,10 +422,13 @@ final class EverblockMcpTools
             if ($dateStart !== null && $dateEnd !== null && $dateStart > $dateEnd) {
                 $add('invalid_dates', $block, 'Début (' . $dateStart . ') après la fin (' . $dateEnd . ') : le bloc ne s\'affiche jamais.');
             }
-            if (empty($block['hook_name'])) {
-                $add('missing_hook', $block, 'Le hook #' . (int) $block['id_hook'] . ' n\'existe plus.');
-            } elseif ($active && !$block['registered']) {
-                $add('hook_not_registered', $block, 'Ever Block n\'est pas greffé sur ' . $block['hook_name'] . ' : le bloc ne s\'affiche pas.');
+            // Bloc réutilisable (id_hook 0) : aucun hook à contrôler, il est inclus avec [everblock N].
+            if ((int) $block['id_hook'] !== 0) {
+                if (empty($block['hook_name'])) {
+                    $add('missing_hook', $block, 'Le hook #' . (int) $block['id_hook'] . ' n\'existe plus.');
+                } elseif ($active && !$block['registered']) {
+                    $add('hook_not_registered', $block, 'Ever Block n\'est pas greffé sur ' . $block['hook_name'] . ' : le bloc ne s\'affiche pas.');
+                }
             }
 
             $filled = array_filter($texts, static fn (string $t): bool => $t !== '');
@@ -498,6 +504,16 @@ final class EverblockMcpTools
             }
         }
 
+        $inactiveReferenced = $this->reusableBlockAuditor()->findInactiveReferencedBlocks($shopId);
+        foreach ($inactiveReferenced as $item) {
+            $issues[] = [
+                'type' => 'inactive_block_referenced',
+                'block' => ['id' => $item['id'], 'name' => $item['name'], 'active' => false],
+                'hook' => '',
+                'detail' => 'Bloc inactif appelé par [everblock ' . $item['id'] . '] (' . implode(', ', $item['references']) . ') : il n\'affiche rien. Le convertir en bloc réutilisable actif (block_save, hook "none", active=true) ou retirer le shortcode.',
+            ];
+        }
+
         $summary = [];
         foreach ($issues as $issue) {
             $summary[$issue['type']] = ($summary[$issue['type']] ?? 0) + 1;
@@ -510,6 +526,7 @@ final class EverblockMcpTools
             'issues' => count($issues),
             'summary' => $summary,
             'items' => $issues,
+            'inactiveReferencedBlocks' => $inactiveReferenced,
         ];
     }
 
@@ -551,7 +568,7 @@ final class EverblockMcpTools
     #[PsMcpTool(
         name: 'block_save',
         title: 'Ever Block : créer ou modifier un bloc',
-        description: 'Crée un bloc HTML (sans id ; name, hook et content requis) ou modifie un bloc existant (id) : seuls les champs fournis changent, et seules les langues fournies dans content ou customCode sont réécrites. Dates au format AAAA-MM-JJ HH:MM:SS, chaîne vide pour retirer une date. Un bloc créé est inactif sauf active=true. Lire shortcodes_doc avant d\'insérer des shortcodes.',
+        description: 'Crée un bloc HTML (sans id ; name, hook et content requis ; hook "none" : bloc réutilisable sans hook, affiché uniquement par [everblock N] tant qu\'il est actif) ou modifie un bloc existant (id) : seuls les champs fournis changent (hook "" : inchangé), et seules les langues fournies dans content ou customCode sont réécrites. Dates au format AAAA-MM-JJ HH:MM:SS, chaîne vide pour retirer une date. Un bloc créé est inactif sauf active=true. Lire shortcodes_doc avant d\'insérer des shortcodes.',
         annotations: new PsMcpToolAnnotations(readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false),
         meta: ['category' => 'content', 'qcd_permission' => 'AdminEverBlock:update', 'qcd_precheck' => 'checkBlockSave']
     )]
@@ -559,7 +576,7 @@ final class EverblockMcpTools
         properties: [
             'id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Bloc à modifier ; absent : création.'],
             'name' => ['type' => 'string', 'maxLength' => 255],
-            'hook' => ['type' => 'string', 'description' => 'Nom ou ID du hook d\'affichage (voir hooks_list).'],
+            'hook' => ['type' => 'string', 'description' => 'Nom ou ID du hook d\'affichage (voir hooks_list) ; "none" : bloc réutilisable sans hook ; "" en modification : hook inchangé.'],
             'content' => ['type' => 'object', 'additionalProperties' => ['type' => 'string'], 'description' => 'HTML par langue : {"fr": "<p>...</p>", "en": "..."}.'],
             'customCode' => ['type' => 'object', 'additionalProperties' => ['type' => 'string']],
             'active' => ['type' => 'boolean'],
@@ -624,7 +641,7 @@ final class EverblockMcpTools
         // Tous les paramètres, par nom : la prévalidation reçoit exactement les mêmes.
         $data = $this->checkBlockSave(...get_defined_vars());
         $languages = \Language::getLanguages(false);
-        $savedId = $this->saveHandler()->handle(new SaveAdminItemCommand('blocks', $id, $this->shopId(), $data, $languages));
+        $savedId = RevisionContext::run('mcp', fn (): int => (int) $this->saveHandler()->handle(new SaveAdminItemCommand('blocks', $id, $this->shopId(), $data, $languages)));
         if ($savedId <= 0) {
             throw new PsMcpToolCallException('Le bloc n\'a pas pu être enregistré.');
         }
@@ -669,9 +686,14 @@ final class EverblockMcpTools
         ?string $dataAttribute = null,
     ): array {
         $creating = $id === null;
+        // Seul "none" designe l'absence de hook : une chaine vide ne change pas le hook d'un bloc existant
+        // (et reste une erreur a la creation), pour ne jamais retirer un bloc en ligne de son hook par megarde.
+        if ($hook !== null && trim($hook) === '') {
+            $hook = null;
+        }
         if ($creating) {
-            if ($name === null || trim($name) === '' || $hook === null || trim($hook) === '' || $content === null || $content === []) {
-                throw new PsMcpToolCallException('Création : name, hook et content sont obligatoires.');
+            if ($name === null || trim($name) === '' || $hook === null || $content === null || $content === []) {
+                throw new PsMcpToolCallException('Création : name, hook ("none" pour un bloc réutilisable) et content sont obligatoires.');
             }
             $data = $this->blockToData(new Block());
             $data['active'] = false;
@@ -686,7 +708,7 @@ final class EverblockMcpTools
             $data['name'] = mb_substr(trim($name), 0, 255);
         }
         if ($hook !== null) {
-            $data['id_hook'] = (int) $this->resolveHook($hook)['id_hook'];
+            $data['id_hook'] = $this->resolveHookId($hook);
         }
         foreach (['content' => $content, 'custom_code' => $customCode] as $field => $values) {
             foreach ((array) $values as $langKey => $html) {
@@ -762,7 +784,7 @@ final class EverblockMcpTools
         $block = $this->loadBlock($id);
         $changed = (bool) $block->active !== $active;
         if ($changed) {
-            $this->blockRepository()->setActive($id, $this->shopId(), $active);
+            RevisionContext::run('mcp', fn () => $this->blockRepository()->setActive($id, $this->shopId(), $active));
             Block::clearCache($id, $this->shopId(), \Language::getLanguages(false), [(int) $block->id_hook]);
         }
 
@@ -793,7 +815,7 @@ final class EverblockMcpTools
         $this->assertToolPermission(__FUNCTION__);
 
         $data = $this->checkBlockDuplicate($id, $hook, $name, $active);
-        $newId = $this->saveHandler()->handle(new SaveAdminItemCommand('blocks', null, $this->shopId(), $data, \Language::getLanguages(false)));
+        $newId = RevisionContext::run('mcp', fn (): int => (int) $this->saveHandler()->handle(new SaveAdminItemCommand('blocks', null, $this->shopId(), $data, \Language::getLanguages(false))));
         if ($newId <= 0) {
             throw new PsMcpToolCallException('La copie n\'a pas pu être créée.');
         }
@@ -810,7 +832,7 @@ final class EverblockMcpTools
         $data = $this->blockToData($source);
         $data['name'] = $name !== null && trim($name) !== '' ? mb_substr(trim($name), 0, 255) : trim($source->name . ' (copy)');
         if ($hook !== null && trim($hook) !== '') {
-            $data['id_hook'] = (int) $this->resolveHook($hook)['id_hook'];
+            $data['id_hook'] = $this->resolveHookId($hook);
         }
         $data['position'] = $this->blockRepository()->getNextPosition($this->shopId(), (int) $data['id_hook']);
         $data['active'] = $active;
@@ -834,12 +856,12 @@ final class EverblockMcpTools
         $this->assertToolPermission(__FUNCTION__);
 
         $block = $this->loadBlock($id);
-        $deleted = (new DeleteAdminItemHandler(
+        $deleted = RevisionContext::run('mcp', fn () => (new DeleteAdminItemHandler(
             $this->blockRepository(),
             RepositoryProvider::get('everblock.repository.shortcode'),
             RepositoryProvider::get('everblock.repository.page'),
             RepositoryProvider::get('everblock.repository.hook')
-        ))->handle(new DeleteAdminItemCommand('blocks', $id, $this->shopId()));
+        ))->handle(new DeleteAdminItemCommand('blocks', $id, $this->shopId())));
 
         return ['deleted' => $deleted, 'block' => ['id' => $id, 'name' => (string) $block->name]];
     }
@@ -915,6 +937,24 @@ final class EverblockMcpTools
         }
 
         return $block;
+    }
+
+    /**
+     * Identifiant de hook d'un argument d'outil : seul "none" désigne l'absence de hook (bloc réutilisable, id_hook 0).
+     */
+    private function resolveHookId(string $hook): int
+    {
+        $hook = trim($hook);
+        if (strtolower($hook) === 'none') {
+            return 0;
+        }
+
+        return (int) $this->resolveHook($hook)['id_hook'];
+    }
+
+    private function reusableBlockAuditor(): ReusableBlockAuditor
+    {
+        return new ReusableBlockAuditor(RepositoryProvider::connection(), RepositoryProvider::databasePrefix(), $this->blockRepository());
     }
 
     /**
@@ -1009,12 +1049,13 @@ final class EverblockMcpTools
             return $out;
         };
         $data = $this->blockToData($block);
-        $hookName = (string) \Hook::getNameById((int) $block->id_hook);
+        $hookName = (int) $block->id_hook > 0 ? (string) \Hook::getNameById((int) $block->id_hook) : '';
 
         return [
             'id' => (int) $block->id,
             'name' => $block->name,
             'hook' => ['id' => (int) $block->id_hook, 'name' => $hookName],
+            'reusable' => (int) $block->id_hook === 0,
             'position' => $block->position,
             'active' => $block->active,
             'status' => $this->status(['active' => $block->active, 'date_start' => $block->date_start, 'date_end' => $block->date_end]),

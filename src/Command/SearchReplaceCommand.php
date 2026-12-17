@@ -24,6 +24,7 @@ if (!defined('_PS_VERSION_')) {
     exit;
 }
 
+use Everblock\Tools\Revision\RevisionContext;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -53,6 +54,11 @@ class SearchReplaceCommand extends Command
     }
 
     protected function execute(InputInterface $input, OutputInterface $output)
+    {
+        return RevisionContext::run('cli', fn () => $this->runCommand($input, $output));
+    }
+
+    private function runCommand(InputInterface $input, OutputInterface $output)
     {
         $search = $input->getArgument('search');
         $replace = $input->getArgument('replace');

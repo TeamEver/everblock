@@ -32,8 +32,31 @@ final class RepositoryProvider
     /** @var Connection|null */
     private static $fallbackConnection;
 
+    /** @var array<string, object> */
+    private static $overrides = [];
+
+    /**
+     * Test-only : impose l'instance renvoyee par get() pour un service.
+     */
+    public static function override(string $serviceId, object $instance): void
+    {
+        self::$overrides[$serviceId] = $instance;
+    }
+
+    /**
+     * Test-only : retire toutes les instances imposees.
+     */
+    public static function reset(): void
+    {
+        self::$overrides = [];
+    }
+
     public static function get(string $serviceId)
     {
+        if (isset(self::$overrides[$serviceId])) {
+            return self::$overrides[$serviceId];
+        }
+
         $container = SymfonyContainer::getInstance();
         if ($container !== null) {
             if ($container->has($serviceId)) {

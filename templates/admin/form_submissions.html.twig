@@ -1,0 +1,130 @@
+{% extends '@PrestaShop/Admin/layout.html.twig' %}
+
+{% block content %}
+  {% include '@Modules/everblock/templates/admin/_nav.html.twig' with {section: section, sections: sections, config: config} %}
+
+  <div class="everblock-bo-page-head">
+    <div>
+      <p class="everblock-bo-kicker">{{ 'Forms'|trans({}, 'Modules.Everblock.Admin') }}</p>
+      <h2 class="everblock-bo-title">{{ form_name }}</h2>
+      <p class="everblock-bo-description mb-0">{{ '%count% submission(s)'|trans({'%count%': total}, 'Modules.Everblock.Admin') }}</p>
+    </div>
+    <a class="btn btn-outline-secondary everblock-bo-page-head__action" href="{{ path('admin_everblock_forms') }}">
+      <i class="material-icons">arrow_back</i>
+      {{ 'Back'|trans({}, 'Admin.Actions') }}
+    </a>
+  </div>
+
+  <form class="everblock-filterbar mb-3" method="get" action="{{ path('admin_everblock_form_submissions', {formName: form_name}) }}">
+    {# GET submissions replace the action URL query string, including the back-office token. #}
+    {% if app.request.query.get('_token') %}
+      <input type="hidden" name="_token" value="{{ app.request.query.get('_token') }}" />
+    {% endif %}
+    <div class="everblock-filterbar__caption">
+      <i class="material-icons">filter_alt</i>
+      <span>{{ 'Period'|trans({}, 'Modules.Everblock.Admin') }}</span>
+    </div>
+    <div class="everblock-filterbar__fields">
+      <label class="mr-1" for="everblock-form-from">{{ 'From'|trans({}, 'Modules.Everblock.Admin') }}</label>
+      <input class="form-control form-control-sm d-inline-block w-auto mr-2" type="date" id="everblock-form-from" name="from" value="{{ from }}" />
+      <label class="mr-1" for="everblock-form-to">{{ 'To'|trans({}, 'Modules.Everblock.Admin') }}</label>
+      <input class="form-control form-control-sm d-inline-block w-auto mr-2" type="date" id="everblock-form-to" name="to" value="{{ to }}" />
+      <button class="btn btn-sm btn-primary" type="submit">{{ 'Filter'|trans({}, 'Modules.Everblock.Admin') }}</button>
+      {% if from or to %}
+        <a class="btn btn-sm btn-outline-secondary" href="{{ path('admin_everblock_form_submissions', {formName: form_name}) }}">{{ 'Reset'|trans({}, 'Admin.Actions') }}</a>
+      {% endif %}
+    </div>
+  </form>
+
+  <form class="mb-3" method="post" action="{{ path('admin_everblock_form_export', {formName: form_name}) }}">
+    <input type="hidden" name="from" value="{{ from }}" />
+    <input type="hidden" name="to" value="{{ to }}" />
+    <button class="btn btn-outline-primary" type="submit">
+      <i class="material-icons">download</i>
+      {{ 'Export CSV (current period)'|trans({}, 'Modules.Everblock.Admin') }}
+    </button>
+  </form>
+
+  <form method="post" action="{{ path('admin_everblock_form_submissions_delete', {formName: form_name}) }}">
+    <input type="hidden" name="from" value="{{ from }}" />
+    <input type="hidden" name="to" value="{{ to }}" />
+    <input type="hidden" name="page" value="{{ page }}" />
+    <div class="card everblock-bo-list-card">
+      <div class="table-responsive">
+        <table class="table table-striped table-hover mb-0 everblock-bo-list-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" aria-label="{{ 'Select all'|trans({}, 'Modules.Everblock.Admin') }}" onclick="document.querySelectorAll('.everblock-form-select').forEach(function (box) { box.checked = this.checked; }, this);" /></th>
+              <th>ID</th>
+              <th>{{ 'Date'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th>{{ 'Language'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th>{{ 'Page'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th>{{ 'Preview'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th>{{ 'Consent'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th>{{ 'Email sent'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th class="text-right">{{ 'Actions'|trans({}, 'Admin.Global') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for submission in submissions %}
+              <tr>
+                <td><input class="everblock-form-select" type="checkbox" name="ids[]" value="{{ submission.id_everblock_form_submission }}" aria-label="{{ 'Select'|trans({}, 'Modules.Everblock.Admin') }}" /></td>
+                <td>{{ submission.id_everblock_form_submission }}</td>
+                <td>{{ submission.date_add }}</td>
+                <td>{{ submission.lang }}</td>
+                <td>
+                  {# page_url comes from the visitor's request: text by default, a link only for http(s). #}
+                  {% if submission.page_url|lower starts with 'http://' or submission.page_url|lower starts with 'https://' %}
+                    <a href="{{ submission.page_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ submission.page_url }}</a>
+                  {% else %}
+                    {{ submission.page_url }}
+                  {% endif %}
+                </td>
+                <td>
+                  {% for item in submission.preview %}
+                    <div><strong>{{ item.label }}:</strong> {{ item.value }}</div>
+                  {% endfor %}
+                </td>
+                <td>{{ submission.consent is empty ? '-' : 'Yes'|trans({}, 'Admin.Global') }}</td>
+                <td>{% if submission.mail_sent %}{{ 'Yes'|trans({}, 'Admin.Global') }}{% else %}<span class="badge badge-warning">{{ 'Not sent'|trans({}, 'Modules.Everblock.Admin') }}</span>{% endif %}</td>
+                <td class="everblock-bo-row-actions text-right">
+                  <a class="btn btn-sm btn-outline-primary" href="{{ path('admin_everblock_form_submission', {formName: form_name, id: submission.id_everblock_form_submission}) }}">
+                    <i class="material-icons">visibility</i>
+                    {{ 'View'|trans({}, 'Admin.Actions') }}
+                  </a>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="9" class="text-center text-muted">{{ 'No submission stored.'|trans({}, 'Modules.Everblock.Admin') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% if submissions|length > 0 %}
+      <div class="mt-3">
+        <button class="btn btn-danger" type="submit" onclick="return confirm('{{ 'Delete the selected submissions?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');">
+          <i class="material-icons">delete</i>
+          {{ 'Delete selected'|trans({}, 'Modules.Everblock.Admin') }}
+        </button>
+        <button class="btn btn-outline-danger" type="submit" name="all" value="1" onclick="return confirm('{{ 'Delete ALL submissions of this form, whatever the period?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');">
+          <i class="material-icons">delete_forever</i>
+          {{ 'Delete all submissions of this form'|trans({}, 'Modules.Everblock.Admin') }}
+        </button>
+      </div>
+    {% endif %}
+  </form>
+
+  {% if pages > 1 %}
+    <nav class="mt-3" aria-label="{{ 'Pagination'|trans({}, 'Modules.Everblock.Admin') }}">
+      <ul class="pagination">
+        {% for number in 1..pages %}
+          <li class="page-item{{ number == page ? ' active' : '' }}">
+            <a class="page-link" href="{{ path('admin_everblock_form_submissions', {formName: form_name}|merge(period)|merge({page: number})) }}">{{ number }}</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </nav>
+  {% endif %}
+{% endblock %}

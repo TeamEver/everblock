@@ -1,0 +1,16 @@
+{
+    "name": "teamever/everblock-tests",
+    "description": "Outillage de test d'Everblock (non livre).",
+    "type": "project",
+    "license": "AFL-3.0",
+    "require": {
+        "php": ">=8.1"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^9.6 || ^10.5",
+        "doctrine/dbal": "^3.8"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

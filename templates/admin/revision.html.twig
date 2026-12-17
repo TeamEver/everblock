@@ -1,0 +1,78 @@
+{% extends '@PrestaShop/Admin/layout.html.twig' %}
+
+{% block content %}
+  {% include '@Modules/everblock/templates/admin/_nav.html.twig' with {section: section, sections: sections, config: config} %}
+
+  <div class="everblock-bo-page-head">
+    <div>
+      <p class="everblock-bo-kicker">{{ 'Revision'|trans({}, 'Modules.Everblock.Admin') }} #{{ revision.id_everblock_revision }}</p>
+      <h2 class="everblock-bo-title">{{ revision.date_add }} &middot; {{ revision.employee_name|default('-') }} &middot; {% include '@Modules/everblock/templates/admin/_revision_source.html.twig' with {source: revision.source} only %}</h2>
+      <p class="everblock-bo-description mb-0">
+        {% if other %}
+          {{ 'Compared with revision #%id% (%date%)'|trans({'%id%': other.id_everblock_revision, '%date%': other.date_add}, 'Modules.Everblock.Admin') }}
+        {% else %}
+          {{ 'First version: nothing to compare with.'|trans({}, 'Modules.Everblock.Admin') }}
+        {% endif %}
+      </p>
+    </div>
+    <div>
+      <a class="btn btn-outline-secondary" href="{{ path('admin_everblock_block_history', {id: block_id}) }}">
+        <i class="material-icons">arrow_back</i>
+        {{ 'History'|trans({}, 'Modules.Everblock.Admin') }}
+      </a>
+      {% if block_exists and revision.status != 'deleted' %}
+        <a class="btn btn-outline-secondary" href="{{ path('admin_everblock_block_preview', {id: block_id, revision: revision.id_everblock_revision}) }}" target="_blank" rel="noopener">
+          <i class="material-icons">visibility</i>
+          {{ 'Preview'|trans({}, 'Modules.Everblock.Admin') }}
+        </a>
+      {% endif %}
+      {% if can_restore %}
+        <form class="d-inline" method="post" action="{{ path('admin_everblock_block_restore', {id: block_id, revisionId: revision.id_everblock_revision}) }}" onsubmit="return confirm('{{ 'Restore this version?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');">
+          <button class="btn btn-warning" type="submit">
+            <i class="material-icons">restore</i>
+            {{ 'Restore this version'|trans({}, 'Modules.Everblock.Admin') }}
+          </button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if other %}
+    <div class="card mb-3">
+      <div class="card-header"><strong>{{ 'Settings'|trans({}, 'Modules.Everblock.Admin') }}</strong></div>
+      <div class="table-responsive">
+        <table class="table table-striped mb-0">
+          <thead>
+            <tr>
+              <th>{{ 'Field'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th>{{ 'Before'|trans({}, 'Modules.Everblock.Admin') }}</th>
+              <th>{{ 'After'|trans({}, 'Modules.Everblock.Admin') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for change in settings_changes %}
+              <tr>
+                <td>{{ change.field }}</td>
+                <td><code>{{ change.before }}</code></td>
+                <td><code>{{ change.after }}</code></td>
+              </tr>
+            {% else %}
+              <tr><td colspan="3" class="text-center text-muted">{{ 'No setting changed.'|trans({}, 'Modules.Everblock.Admin') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% for entry in content_changes %}
+    <div class="card mb-3">
+      <div class="card-header"><strong>{{ entry.field }}</strong> &middot; {{ 'Language'|trans({}, 'Admin.Global') }} {{ entry.lang }}</div>
+      <div class="card-body p-0">
+        <pre class="mb-0 p-3" style="white-space: pre-wrap; word-break: break-word;">{% for line in entry.lines %}<span class="d-block px-1 {{ line.type == 'add' ? 'bg-success text-white' : (line.type == 'del' ? 'bg-danger text-white' : '') }}">{{ line.type == 'add' ? '+ ' : (line.type == 'del' ? '- ' : '  ') }}{{ line.text }}</span>{% endfor %}</pre>
+      </div>
+    </div>
+  {% else %}
+    <p class="text-muted">{{ 'No content changed.'|trans({}, 'Modules.Everblock.Admin') }}</p>
+  {% endfor %}
+{% endblock %}

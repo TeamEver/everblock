@@ -1,0 +1,72 @@
+{% extends '@PrestaShop/Admin/layout.html.twig' %}
+
+{% block content %}
+  {% include '@Modules/everblock/templates/admin/_nav.html.twig' with {section: section, sections: sections, config: config} %}
+
+  <div class="everblock-bo-page-head">
+    <div>
+      <p class="everblock-bo-kicker">{{ form_name }}</p>
+      <h2 class="everblock-bo-title">{{ 'Submission #%id%'|trans({'%id%': submission.id_everblock_form_submission}, 'Modules.Everblock.Admin') }}</h2>
+      <p class="everblock-bo-description mb-0">{{ submission.date_add }}</p>
+    </div>
+    <a class="btn btn-outline-secondary everblock-bo-page-head__action" href="{{ path('admin_everblock_form_submissions', {formName: form_name}) }}">
+      <i class="material-icons">arrow_back</i>
+      {{ 'Back'|trans({}, 'Admin.Actions') }}
+    </a>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <dl class="row mb-0">
+        <dt class="col-sm-3">{{ 'Date'|trans({}, 'Modules.Everblock.Admin') }}</dt>
+        <dd class="col-sm-9">{{ submission.date_add }}</dd>
+        <dt class="col-sm-3">{{ 'Language'|trans({}, 'Modules.Everblock.Admin') }}</dt>
+        <dd class="col-sm-9">{{ lang }}</dd>
+        <dt class="col-sm-3">{{ 'Page'|trans({}, 'Modules.Everblock.Admin') }}</dt>
+        <dd class="col-sm-9">
+          {# page_url comes from the visitor's request: text by default, a link only for http(s). #}
+          {% if submission.page_url|lower starts with 'http://' or submission.page_url|lower starts with 'https://' %}
+            <a href="{{ submission.page_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ submission.page_url }}</a>
+          {% else %}
+            {{ submission.page_url|default('-') }}
+          {% endif %}
+        </dd>
+        <dt class="col-sm-3">{{ 'Email sent'|trans({}, 'Modules.Everblock.Admin') }}</dt>
+        <dd class="col-sm-9">{{ submission.mail_sent ? 'Yes'|trans({}, 'Admin.Global') : 'No'|trans({}, 'Admin.Global') }}</dd>
+        <dt class="col-sm-3">{{ 'Consent'|trans({}, 'Modules.Everblock.Admin') }}</dt>
+        <dd class="col-sm-9">
+          {% if submission.consent is empty %}
+            -
+          {% else %}
+            {{ submission.consent.date|default('') }}
+            {% if submission.consent.source|default('') != '' %}({{ submission.consent.source }}){% endif %}
+            {% if submission.consent.lang|default('') != '' %}[{{ submission.consent.lang }}]{% endif %}
+            {% if submission.consent.label|default('') != '' %}<br /><em>{{ submission.consent.label }}</em>{% endif %}
+          {% endif %}
+        </dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="card mt-3">
+    <div class="card-header">{{ 'Answers'|trans({}, 'Modules.Everblock.Admin') }}</div>
+    <div class="card-body">
+      <dl class="row mb-0">
+        {% for field in submission.fields %}
+          <dt class="col-sm-3">{{ field.label|default(field.key) }}</dt>
+          <dd class="col-sm-9"><div style="white-space: pre-wrap; word-break: break-word;">{% if field.value is iterable %}{{ field.value|join(', ') }}{% else %}{{ field.value }}{% endif %}</div></dd>
+        {% else %}
+          <dd class="col-sm-12 text-muted">{{ 'No value.'|trans({}, 'Modules.Everblock.Admin') }}</dd>
+        {% endfor %}
+      </dl>
+    </div>
+  </div>
+
+  <form class="mt-3" method="post" action="{{ path('admin_everblock_form_submissions_delete', {formName: form_name}) }}" onsubmit="return confirm('{{ 'Delete this submission?'|trans({}, 'Modules.Everblock.Admin')|e('js') }}');">
+    <input type="hidden" name="ids[]" value="{{ submission.id_everblock_form_submission }}" />
+    <button class="btn btn-danger" type="submit">
+      <i class="material-icons">delete</i>
+      {{ 'Delete'|trans({}, 'Admin.Actions') }}
+    </button>
+  </form>
+{% endblock %}

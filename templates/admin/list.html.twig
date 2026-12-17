@@ -17,10 +17,18 @@
         {% endif %}
       </p>
     </div>
-    <a class="btn btn-primary everblock-bo-page-head__action" href="{{ path(config.route ~ '_create') }}">
-      <i class="material-icons">add</i>
-      {{ 'Add new'|trans({}, 'Modules.Everblock.Admin') }}
-    </a>
+    <div class="everblock-bo-page-head__action">
+      {% if section == 'blocks' %}
+        <a class="btn btn-outline-secondary" href="{{ path('admin_everblock_blocks_deleted') }}">
+          <i class="material-icons">restore_from_trash</i>
+          {{ 'Deleted blocks'|trans({}, 'Modules.Everblock.Admin') }}
+        </a>
+      {% endif %}
+      <a class="btn btn-primary" href="{{ path(config.route ~ '_create') }}">
+        <i class="material-icons">add</i>
+        {{ 'Add new'|trans({}, 'Modules.Everblock.Admin') }}
+      </a>
+    </div>
   </div>
 
   <form class="everblock-filterbar mb-3" method="get" action="{{ path(config.route) }}">
@@ -160,6 +168,9 @@
                         {% endif %}
                       {% endif %}
                     </span>
+                  {% elseif section == 'blocks' and column == 'hook_name' and (attribute(row, 'reusable')|default(0)) == 1 %}
+                    <span class="badge badge-info">{{ 'Reusable'|trans({}, 'Modules.Everblock.Admin') }}</span>
+                    <code class="ml-1" title="{{ 'Shortcode to copy'|trans({}, 'Modules.Everblock.Admin') }}">[everblock {{ row_id }}]</code>
                   {% else %}
                     {% set value = cell is iterable ? cell|join(', ') : cell %}
                     {% set clean_value = value == '0000-00-00 00:00:00' ? '' : value|striptags|trim %}
@@ -203,6 +214,10 @@
                       <span class="sr-only">{{ 'Enable'|trans({}, 'Admin.Actions') }}</span>
                     {% endif %}
                   </button>
+                  <a class="btn btn-sm btn-outline-secondary everblock-icon-btn" href="{{ path('admin_everblock_block_history', {id: row_id}) }}" title="{{ 'History'|trans({}, 'Modules.Everblock.Admin') }}" aria-label="{{ 'History'|trans({}, 'Modules.Everblock.Admin') }}">
+                    <i class="material-icons">history</i>
+                    <span class="sr-only">{{ 'History'|trans({}, 'Modules.Everblock.Admin') }}</span>
+                  </a>
                   <button type="submit" formmethod="post" formaction="{{ path('admin_everblock_blocks_duplicate', {id: row_id}) }}" class="btn btn-sm btn-outline-secondary everblock-icon-btn" title="{{ 'Duplicate'|trans({}, 'Admin.Actions') }}" aria-label="{{ 'Duplicate'|trans({}, 'Admin.Actions') }}">
                     <i class="material-icons">content_copy</i>
                     <span class="sr-only">{{ 'Duplicate'|trans({}, 'Admin.Actions') }}</span>

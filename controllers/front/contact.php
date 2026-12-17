@@ -18,6 +18,13 @@
  *  @license   http://opensource.org/licenses/afl-3.0.php  Academic Free License (AFL 3.0)
  */
 
+use Everblock\Tools\ContactForm\ConsentCapture;
+use Everblock\Tools\ContactForm\FormIdentity;
+use Everblock\Tools\ContactForm\MailBodyBuilder;
+use Everblock\Tools\ContactForm\SpamGuard;
+use Everblock\Tools\ContactForm\SubmissionRecorder;
+use Everblock\Tools\ContactForm\SubmissionRepository;
+use Everblock\Tools\Repository\RepositoryProvider;
 use Everblock\Tools\Service\EverblockSignedToken;
 use Everblock\Tools\Service\EverblockUploadGuard;
 
@@ -52,6 +59,21 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
         // Recuperation du formulaire.
         $formData = Tools::getAllValues();
 
+        // Anti-spam integre : champ piege, delai minimal, limite par IP (avant le hook actionContactFormSubmitBefore).
+        $spamVerdict = $this->spamVerdict($formData);
+        if ($spamVerdict === SpamGuard::RESULT_TRAP) {
+            // Reponse de succes identique au cas normal, sans e-mail ni stockage.
+            return $this->terminateWithResponse($this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/success.tpl'));
+        }
+        if ($spamVerdict !== SpamGuard::RESULT_OK) {
+            $message = $spamVerdict === SpamGuard::RESULT_TOO_FAST
+                ? $this->translate('Please take a moment before sending the form.')
+                : $this->translate('Too many messages sent, please try again later.');
+            $this->context->smarty->assign('everblock_errors', [$message]);
+
+            return $this->terminateWithResponse($this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/error.tpl'));
+        }
+
         // Si vide ou si erreurs.
         if (sizeof($this->context->controller->errors)) {
             return $this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/error.tpl');
@@ -67,32 +89,37 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
             return $this->terminateWithResponse($response);
         }
 
-        // Contenu du message HTML.
-        $messageContent = '';
-        // Paramètres techniques (routage du contrôleur, langue) : jamais dans l'e-mail.
-        $excludedKeys = ['token', 'everHide', 'submit', 'action', 'fc', 'module', 'controller', 'isolang', 'id_lang', 'ajax'];
-
-        foreach ($formData as $key => $value) {
-            if (in_array($key, $excludedKeys)) {
-                continue;
-            }
-
-            $key = htmlspecialchars(str_replace('_', ' ', $key));
-            if (is_array($value)) {
-                $messageContent .= '<p><strong>' . $key . ':</strong><br>';
-                // Nested arrays (a[b][c]=x) used to reach htmlspecialchars() and end in a 500.
-                array_walk_recursive($value, function ($item) use (&$messageContent) {
-                    $messageContent .= '  - ' . htmlspecialchars((string) $item) . '<br>';
-                });
-                $messageContent .= '</p>';
-            } else {
-                $messageContent .= '<p><strong>' . $key . ':</strong> ' . htmlspecialchars((string) $value) . '</p>';
-            }
+        // Consentement : le formulaire signe dit quelle case il portait ; le POST dit seulement si elle est cochee.
+        $postedIdentity = isset($formData['everform']) && is_string($formData['everform']) ? $formData['everform'] : null;
+        $consentResult = ConsentCapture::capture(
+            $formData,
+            FormIdentity::verifiedConsent($postedIdentity, (int) $this->context->shop->id),
+            (string) $this->context->language->iso_code
+        );
+        if ($consentResult['refused']) {
+            $this->context->smarty->assign('everblock_errors', [$this->translate('Please accept the consent to send this form.')]);
+            $response = $this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/error.tpl');
+            return $this->terminateWithResponse($response);
         }
+        $consent = $consentResult['consent'];
+        // Cases de consentement psgdpr : ni dans l'e-mail ni dans les valeurs conservees.
+        $formData = ConsentCapture::withoutPsgdprFields($formData);
+
+        // Contenu du message HTML : libelles verifies des champs a cle, nom poste sinon.
+        $messageContent = MailBodyBuilder::build(
+            $formData,
+            FormIdentity::verifiedForm($postedIdentity, (int) $this->context->shop->id)['labels']
+        );
 
         // Si le contenu est vide, pas de message a envoyer.
         if (trim(strip_tags($messageContent)) === '') {
             return $this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/error.tpl');
+        }
+
+        // Consentement donne (libelle signe affiche, ou case psgdpr).
+        if ($consent !== null) {
+            $consentText = $consent['source'] === 'psgdpr' ? $this->translate('psgdpr consent') : $consent['label'];
+            $messageContent .= '<p><strong>' . $this->translate('Consent:') . '</strong> ' . htmlspecialchars((string) $consentText) . '</p>';
         }
 
         // Infos client.
@@ -237,6 +264,12 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
         $mailFolder = _PS_MODULE_DIR_ . $this->module->name . '/mails/';
         $mailTemplateName = 'evercontact';
 
+        // Tous les controles sont passes : l'envoi compte pour la limite par IP.
+        $this->registerSpamHit();
+
+        // Conservation de l'envoi (si activee) : apres tous les controles, avant l'e-mail. Ne bloque jamais l'envoi.
+        $submissionId = $this->recordSubmission($formData, $attachments, $consent);
+
         try {
             $allSent = true;
             if (is_array($mailRecipient)) {
@@ -275,12 +308,107 @@ class EverblockcontactModuleFrontController extends ModuleFrontController
             }
 
             $template = $allSent ? 'success.tpl' : 'error.tpl';
+            $this->markSubmissionMailSent($submissionId, (bool) $allSent);
         } catch (Exception $e) {
             PrestaShopLogger::addLog($e->getMessage());
             $template = 'error.tpl';
         }
 
         return $this->terminateWithResponse($this->context->smarty->fetch(_PS_MODULE_DIR_ . '/everblock/views/templates/front/' . $template));
+    }
+
+    /**
+     * Verdict of the built-in anti-spam. Never throws: on any failure the submission goes on.
+     *
+     * @param array<string, mixed> $formData
+     */
+    protected function spamVerdict(array $formData): string
+    {
+        try {
+            return $this->spamGuard()->check($formData, (string) Tools::getRemoteAddr());
+        } catch (\Throwable $exception) {
+            PrestaShopLogger::addLog('Everblock contact: anti-spam skipped: ' . $exception->getMessage(), 3);
+
+            return SpamGuard::RESULT_OK;
+        }
+    }
+
+    /**
+     * Counts the accepted submission for the per-IP limit. Never throws.
+     */
+    protected function registerSpamHit(): void
+    {
+        try {
+            $this->spamGuard()->registerHit((string) Tools::getRemoteAddr());
+        } catch (\Throwable $exception) {
+            PrestaShopLogger::addLog('Everblock contact: rate limit hit not counted: ' . $exception->getMessage(), 3);
+        }
+    }
+
+    protected function spamGuard(): SpamGuard
+    {
+        return new SpamGuard(RepositoryProvider::connection(), RepositoryProvider::databasePrefix());
+    }
+
+    /**
+     * @param array<string, mixed> $formData
+     * @param array<int, array<string, mixed>> $attachments
+     * @param array<string, mixed>|null $consent
+     */
+    protected function recordSubmission(array $formData, array $attachments, ?array $consent = null): ?int
+    {
+        try {
+            if ((int) Configuration::get(SubmissionRecorder::SETTING_STORE) !== 1) {
+                return null;
+            }
+            $shopId = (int) $this->context->shop->id;
+            $posted = isset($formData['everform']) && is_string($formData['everform']) ? $formData['everform'] : null;
+            $form = FormIdentity::verifiedForm($posted, $shopId);
+            $fields = SubmissionRecorder::buildFields(
+                $formData,
+                $form['labels'],
+                array_map(static function (array $attachment): string {
+                    return (string) $attachment['name'];
+                }, $attachments)
+            );
+            $shopHosts = array_filter([
+                (string) ($this->context->shop->domain ?? ''),
+                (string) ($this->context->shop->domain_ssl ?? ''),
+            ]);
+            $pageUrl = SubmissionRecorder::pageUrlFromReferer((string) ($_SERVER['HTTP_REFERER'] ?? ''), $shopHosts);
+
+            return $this->submissionRecorder()->record(
+                $form['name'],
+                $shopId,
+                (int) $this->context->language->id,
+                $pageUrl,
+                $fields,
+                $consent
+            );
+        } catch (\Throwable $exception) {
+            PrestaShopLogger::addLog('Everblock contact: submission not stored: ' . $exception->getMessage(), 3);
+
+            return null;
+        }
+    }
+
+    protected function markSubmissionMailSent(?int $submissionId, bool $sent): void
+    {
+        if ($submissionId === null) {
+            return;
+        }
+        try {
+            $this->submissionRecorder()->markMailSent($submissionId, $sent);
+        } catch (\Throwable $exception) {
+            PrestaShopLogger::addLog('Everblock contact: mail_sent not updated: ' . $exception->getMessage(), 3);
+        }
+    }
+
+    protected function submissionRecorder(): SubmissionRecorder
+    {
+        return new SubmissionRecorder(
+            new SubmissionRepository(RepositoryProvider::connection(), RepositoryProvider::databasePrefix())
+        );
     }
 
     protected function getConfigurationList($key, $lowercase = true)

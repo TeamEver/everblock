@@ -30,6 +30,7 @@ use Everblock\Tools\Service\ImportFile;
 use EverBlockClass;
 use Hook;
 use PrestaShopLogger;
+use Everblock\Tools\Revision\RevisionContext;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatterStyle;
 use Symfony\Component\Console\Input\InputInterface;
@@ -74,6 +75,11 @@ class ImportFileCommand extends Command
      * Orchestration de l'import XLSX : lecture, mise à jour des blocs puis nettoyage.
      */
     protected function execute(InputInterface $input, OutputInterface $output)
+    {
+        return RevisionContext::run('import', fn () => $this->runCommand($input, $output));
+    }
+
+    private function runCommand(InputInterface $input, OutputInterface $output)
     {
         if (file_exists($this->filename)) {
             $file = new ImportFile($this->filename);
