@@ -12,7 +12,7 @@ admin_everblock_clear_cache:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::clearCacheAction'
     _legacy_controller: AdminEverBlockConfiguration
-    _legacy_link: AdminEverBlockConfiguration
+    _legacy_link: AdminEverBlockConfiguration:clearCache
 
 # Mints a fresh signed "log in as this customer" link and redirects to it. Declared on the
 # AdminCustomers legacy controller so the native ACL of the Customers page applies, which is
@@ -41,6 +41,9 @@ admin_everblock_order_customer_login:
   requirements:
     customerId: \d+
 
+# _legacy_link: only the list route of a tab may use the bare controller name. PrestaShop converts
+# Link::getAdminLink('AdminEverBlock') to the FIRST route declaring it, so a route that needs
+# parameters must carry its own action (AdminEverBlock:preview), or every legacy link breaks.
 # Renders the block preview directly in the back office. Keeping it BO-only avoids front office
 # maintenance mode and reverse-proxy/Varnish availability checks.
 admin_everblock_block_preview:
@@ -49,7 +52,7 @@ admin_everblock_block_preview:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::previewRedirectAction'
     _legacy_controller: AdminEverBlock
-    _legacy_link: AdminEverBlock
+    _legacy_link: AdminEverBlock:preview
   requirements:
     id: \d+
 
@@ -59,7 +62,7 @@ admin_everblock_translation_download:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::downloadTranslationAction'
     _legacy_controller: AdminEverBlockConfiguration
-    _legacy_link: AdminEverBlockConfiguration
+    _legacy_link: AdminEverBlockConfiguration:translations
   requirements:
     file: '(?:modern_)?[a-z]{2,3}\.php'
 
@@ -109,7 +112,7 @@ admin_everblock_blocks_deleted:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::deletedBlocksAction'
     _legacy_controller: AdminEverBlock
-    _legacy_link: AdminEverBlock
+    _legacy_link: AdminEverBlock:deleted
 
 admin_everblock_blocks_restore_deleted:
   path: /everblock/blocks/deleted/{id}/restore
@@ -127,7 +130,7 @@ admin_everblock_block_history:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::blockHistoryAction'
     _legacy_controller: AdminEverBlock
-    _legacy_link: AdminEverBlock
+    _legacy_link: AdminEverBlock:history
   requirements:
     id: \d+
 
@@ -137,7 +140,7 @@ admin_everblock_block_revision:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockAdminController::blockRevisionAction'
     _legacy_controller: AdminEverBlock
-    _legacy_link: AdminEverBlock
+    _legacy_link: AdminEverBlock:revision
   requirements:
     id: \d+
     revisionId: \d+
@@ -389,7 +392,7 @@ admin_everblock_form_submissions:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::submissionsAction'
     _legacy_controller: AdminEverBlockForm
-    _legacy_link: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm:submissions
   requirements:
     formName: '[a-z0-9_-]{1,64}'
 
@@ -399,7 +402,7 @@ admin_everblock_form_submission:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::submissionAction'
     _legacy_controller: AdminEverBlockForm
-    _legacy_link: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm:submission
   requirements:
     formName: '[a-z0-9_-]{1,64}'
     id: '\d+'
@@ -410,7 +413,7 @@ admin_everblock_form_export:
   defaults:
     _controller: 'Everblock\Tools\Controller\Admin\EverblockFormController::exportAction'
     _legacy_controller: AdminEverBlockForm
-    _legacy_link: AdminEverBlockForm
+    _legacy_link: AdminEverBlockForm:export
   requirements:
     formName: '[a-z0-9_-]{1,64}'
 
